@@ -275,15 +275,35 @@ const sendMessage = async (url: string) => {
     .map((id) => getFileNameById(id))
     .filter((name) => name !== '未知文件')
 
+  // 看门狗：45 秒无任何数据则强制结束，避免流卡死导致无限 loading
+  let watchdog: ReturnType<typeof setTimeout> | null = null
+  watchdog = setTimeout(() => {
+    if (isLoading.value && !reactiveMessage.content) {
+      reactiveMessage.content = '响应超时，请稍后重试。'
+      isLoading.value = false
+      reactiveMessage.isTyping = false
+    }
+  }, 45000)
+
   const onChunk = (value: any) => {
     reactiveMessage.content += value.data
+    if (watchdog) {
+      clearTimeout(watchdog)
+      watchdog = null
+    }
     scrollToBottom()
   }
   const onError = (error: any) => {
     console.error('Error:', error)
     reactiveMessage.content = '抱歉，发生了错误，请稍后重试。'
+    isLoading.value = false
+    reactiveMessage.isTyping = false
   }
   const onClose = () => {
+    if (watchdog) {
+      clearTimeout(watchdog)
+      watchdog = null
+    }
     isLoading.value = false
     reactiveMessage.isTyping = false
   }
