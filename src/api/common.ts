@@ -3,6 +3,7 @@
  */
 export const enum KnowApi {
   UploadFile = "/knowledge/file/upload",
+  ChunkPreview = "/knowledge/chunk/preview",
   QueryFile = "/knowledge/contents",
   DeleteFile = "/knowledge/delete",
   DownloadFile = "/knowledge/download",

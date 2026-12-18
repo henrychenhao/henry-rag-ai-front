@@ -2,8 +2,15 @@ import { KnowApi } from "./common";
 import { BASE_URL } from "@/http/config";
 import axios from "axios";
 import { DownloadFileDto,DeleteFileDto, QueryFileDto } from "./dto";
+import type { ChunkStrategyKey } from "@/constants/chunking";
 import service from "@/http";
 import handleAuthError from "@/api/authUtils";
+
+export interface ChunkOptionsPayload {
+  strategy: ChunkStrategyKey;
+  chunkSize: number;
+  chunkOverlap: number;
+}
 
 type Res = any;
 
@@ -47,14 +54,24 @@ fileService.interceptors.response.use(
   }
 );
 
-// 上传知识库接口
-export const uploadFileApi = async (filesList: File[]): Promise<Res> => {
+// 上传知识库接口（携带分片策略参数）
+export const uploadFileApi = async (filesList: File[], options?: ChunkOptionsPayload): Promise<Res> => {
   let formData = new FormData();
   filesList.map((e) => {
     formData.append("file", e);
   });
+  if (options) {
+    formData.append("strategy", options.strategy);
+    formData.append("chunkSize", String(options.chunkSize));
+    formData.append("chunkOverlap", String(options.chunkOverlap));
+  }
 
   return fileService.post(KnowApi.UploadFile, formData);
+};
+
+// 分片效果实时预览接口（只解析切分，不向量化、不入库）
+export const previewChunksApi = async (formData: FormData): Promise<Res> => {
+  return fileService.post(KnowApi.ChunkPreview, formData);
 };
 
 // 查询所有知识库接口

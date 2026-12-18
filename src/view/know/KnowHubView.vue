@@ -4,34 +4,230 @@
       eyebrow="知识资产"
       icon="Collection"
       title="我的知识库"
-      description="上传文档后会自动解析、切分并向量化，随后即可在 AI 问答中被检索与引用。"
+      description="上传文档前可配置分片策略并实时预览切分效果，确认后自动解析、向量化并用于 AI 问答检索。"
     >
       <template #actions>
         <el-button :disabled="isUploading" @click="refreshList">
           <el-icon><Refresh /></el-icon>刷新
         </el-button>
-        <el-button type="primary" :loading="isUploading" :disabled="!fileList?.length" @click="uploadFile">
+        <el-button type="primary" :loading="isUploading" :disabled="!fileList.length" @click="uploadFile">
           <el-icon><Upload /></el-icon>开始上传
         </el-button>
       </template>
     </PageHeader>
 
-    <!-- 上传区 -->
-    <section class="card upload-card">
-      <el-upload
-        class="uploader"
-        drag
-        multiple
-        v-model:file-list="fileList"
-        :auto-upload="false"
-        v-loading="isUploading"
-      >
-        <div class="uploader__icon">
-          <el-icon><UploadFilled /></el-icon>
+    <!-- 上传 + 分片策略 + 实时预览 -->
+    <section class="card setup-card">
+      <div class="setup-grid">
+        <!-- 左：选文件 + 策略配置 -->
+        <div class="setup-left">
+          <div class="block-head">
+            <p class="block-head__title">
+              <el-icon><UploadFilled /></el-icon>选择文档
+            </p>
+            <p class="block-head__sub">支持 PDF、Word、Markdown、Excel、TXT 等格式，单文件最大 100MB</p>
+          </div>
+
+          <el-upload
+            class="uploader"
+            drag
+            multiple
+            v-model:file-list="fileList"
+            :auto-upload="false"
+            v-loading="isUploading"
+          >
+            <div class="uploader__icon">
+              <el-icon><UploadFilled /></el-icon>
+            </div>
+            <div class="uploader__title">拖拽文件到这里，或 <em>点击选择文件</em></div>
+            <div class="uploader__sub">选择后右侧会自动展示分片效果</div>
+          </el-upload>
+
+          <div class="config-block">
+            <div class="config-block__head">
+              <span class="config-block__title">分片策略</span>
+              <span class="config-block__hint">点击切换，预览实时刷新</span>
+            </div>
+
+            <div class="strategy-grid">
+              <button
+                v-for="opt in STRATEGY_DEFS"
+                :key="opt.key"
+                type="button"
+                class="strategy-card"
+                :class="{ 'is-active': strategyKey === opt.key }"
+                :disabled="isUploading"
+                @click="selectStrategy(opt.key)"
+              >
+                <span class="strategy-card__top">
+                  <span class="strategy-card__icon">
+                    <el-icon :size="13"><component :is="opt.icon" /></el-icon>
+                  </span>
+                  <span class="strategy-card__label">{{ opt.label }}</span>
+                  <span v-if="opt.tag" class="strategy-card__tag" :class="{ 'is-recommend': opt.tag === '推荐' }">
+                    {{ opt.tag }}
+                  </span>
+                </span>
+                <span class="strategy-card__desc">{{ opt.description }}</span>
+              </button>
+            </div>
+
+            <p class="strategy-note">
+              <el-icon :size="14"><InfoFilled /></el-icon>
+              <span>{{ activeDef.description }}</span>
+            </p>
+
+            <div class="param-list">
+              <div class="param-row">
+                <div class="param-row__label">
+                  <span>分片长度</span>
+                  <em>每个片段的目标{{ activeDef.unit }}数</em>
+                </div>
+                <div class="param-row__control">
+                  <el-slider
+                    v-model="chunkSize"
+                    :min="activeDef.minSize"
+                    :max="activeDef.maxSize"
+                    :step="activeDef.step"
+                    :show-tooltip="false"
+                    :disabled="isUploading"
+                  />
+                  <el-input-number
+                    v-model="chunkSize"
+                    :min="activeDef.minSize"
+                    :max="activeDef.maxSize"
+                    :step="activeDef.step"
+                    controls-position="right"
+                    class="param-number"
+                    :disabled="isUploading"
+                  />
+                  <span class="param-unit">{{ activeDef.unit }}</span>
+                </div>
+              </div>
+
+              <div v-if="activeDef.supportOverlap" class="param-row">
+                <div class="param-row__label">
+                  <span>重叠长度</span>
+                  <em>相邻片段共享的上下文，最多为分片长度的一半</em>
+                </div>
+                <div class="param-row__control">
+                  <el-slider
+                    v-model="chunkOverlap"
+                    :min="0"
+                    :max="maxOverlap"
+                    :step="10"
+                    :show-tooltip="false"
+                    :disabled="isUploading"
+                  />
+                  <el-input-number
+                    v-model="chunkOverlap"
+                    :min="0"
+                    :max="maxOverlap"
+                    :step="10"
+                    controls-position="right"
+                    class="param-number"
+                    :disabled="isUploading"
+                  />
+                  <span class="param-unit">字符</span>
+                </div>
+              </div>
+              <div v-else class="param-row">
+                <p class="param-tip">
+                  {{
+                    strategyKey === "DEFAULT_TOKEN"
+                      ? "该策略按 Token 数切分，与升级前行为保持一致，无需设置重叠。"
+                      : "该策略按标题 / 章节边界自然分段，无需设置重叠；超长章节会自动再切分。"
+                  }}
+                </p>
+              </div>
+            </div>
+          </div>
         </div>
-        <div class="uploader__title">拖拽文件到这里，或 <em>点击选择文件</em></div>
-        <div class="uploader__sub">支持 PDF、Word、Markdown、Excel、TXT 等格式，单文件最大 100MB</div>
-      </el-upload>
+
+        <!-- 右：实时分片预览 -->
+        <div class="preview-pane">
+          <div class="preview-head">
+            <div class="preview-head__main">
+              <p class="preview-title">
+                <el-icon><View /></el-icon>实时分片预览
+              </p>
+              <p class="preview-sub" v-if="previewTarget">
+                当前预览：<span class="preview-file">{{ previewTarget.name }}</span>
+                <template v-if="extraFileCount > 0"> （其余 {{ extraFileCount }} 个文件按同一策略切分）</template>
+              </p>
+              <p class="preview-sub" v-else>选择文件后自动展示切分结果</p>
+            </div>
+            <el-select
+              v-if="fileList.length > 1"
+              v-model="previewUid"
+              size="small"
+              class="preview-file-select"
+              placeholder="切换预览文件"
+            >
+              <el-option v-for="f in fileList" :key="f.uid" :label="f.name" :value="f.uid" />
+            </el-select>
+          </div>
+
+          <div class="preview-body" v-loading="previewLoading">
+            <template v-if="previewData">
+              <div class="preview-stats">
+                <div class="stat">
+                  <span>分片数</span>
+                  <strong>{{ previewData.chunkCount }}<em>片</em></strong>
+                </div>
+                <div class="stat">
+                  <span>平均长度</span>
+                  <strong>{{ previewData.avgChars }}<em>字</em></strong>
+                </div>
+                <div class="stat">
+                  <span>最短 / 最长</span>
+                  <strong>{{ previewData.minChars }} / {{ previewData.maxChars }}</strong>
+                </div>
+                <div class="stat">
+                  <span>原文长度</span>
+                  <strong>{{ previewData.totalChars }}<em>字</em></strong>
+                </div>
+                <div class="stat">
+                  <span>切分耗时</span>
+                  <strong>{{ previewData.elapsedMs }}<em>ms</em></strong>
+                </div>
+              </div>
+
+              <div class="preview-meta">
+                <span class="preview-badge">
+                  {{ previewData.strategyLabel }} · {{ previewData.chunkSize }} {{ previewData.sizeUnit }}
+                  <template v-if="previewData.chunkOverlap > 0"> · 重叠 {{ previewData.chunkOverlap }} 字符</template>
+                </span>
+                <span v-if="previewData.truncated" class="preview-truncated">
+                  共 {{ previewData.chunkCount }} 片，仅展示前 {{ previewData.returnedCount }} 片
+                </span>
+              </div>
+
+              <div class="chunk-list">
+                <article v-for="chunk in previewData.chunks" :key="chunk.index" class="chunk-card">
+                  <div class="chunk-card__head">
+                    <span class="chunk-card__idx">#{{ chunk.index + 1 }}</span>
+                    <span class="chunk-card__len">{{ chunk.charCount }} 字</span>
+                  </div>
+                  <pre class="chunk-card__text">{{ chunk.content }}</pre>
+                </article>
+              </div>
+            </template>
+
+            <div v-else-if="previewError" class="preview-empty is-error">
+              <div class="preview-empty__icon"><el-icon><WarningFilled /></el-icon></div>
+              <p>{{ previewError }}</p>
+              <span>请调整策略参数或更换文件后重试</span>
+            </div>
+
+            <div v-else class="preview-empty">
+              <div class="preview-empty__icon"><el-icon><View /></el-icon></div>
+              <p>选择文件后，这里会实时展示切分出的每一段内容</p>
+              <span>调整左侧策略或分片长度，预览会自动刷新</span>
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- 文档列表 -->
@@ -85,7 +281,7 @@
               <span class="text-tertiary">{{ (queryFileDto.page - 1) * queryFileDto.pageSize + scope.$index + 1 }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="文件名" min-width="320">
+          <el-table-column label="文件名" min-width="280">
             <template #default="{ row }">
               <div class="file-cell">
                 <span class="file-cell__badge">{{ fileExt(row.fileName) }}</span>
@@ -93,12 +289,23 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="上传时间" width="170">
+          <el-table-column label="分片" width="190">
+            <template #default="{ row }">
+              <div v-if="row.chunkCount != null" class="chunk-meta">
+                <span class="chunk-meta__count">{{ row.chunkCount }} 片</span>
+                <span class="chunk-meta__strategy" :title="strategyLabel(row.chunkStrategy)">
+                  {{ strategyLabel(row.chunkStrategy) }}
+                </span>
+              </div>
+              <span v-else class="text-tertiary">—</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="上传时间" width="165">
             <template #default="{ row }">
               <span class="text-muted">{{ formatDate(row.createTime) }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="更新时间" width="170">
+          <el-table-column label="更新时间" width="165">
             <template #default="{ row }">
               <span class="text-muted">{{ formatDate(row.updateTime) }}</span>
             </template>
@@ -136,11 +343,20 @@
 
 <script setup lang="ts">
 import { type UploadUserFile, ElMessage, ElMessageBox } from "element-plus";
-import { uploadFileApi, queryFileApi, deleteFileApi, downloadFileApi } from "@/api/KnowHubApi";
-import { StoreFile } from "@/api/data";
-import { QueryFileDto } from "@/api/dto";
+import { uploadFileApi, queryFileApi, deleteFileApi, downloadFileApi, previewChunksApi } from "@/api/KnowHubApi";
+import type { StoreFile, ChunkPreview } from "@/api/data";
+import type { QueryFileDto } from "@/api/dto";
+import {
+  STRATEGY_DEFS,
+  DEFAULT_STRATEGY_KEY,
+  getStrategyDef,
+  strategyLabel,
+  type ChunkStrategyKey,
+} from "@/constants/chunking";
 import { format } from "date-fns";
 import PageHeader from "@/components/PageHeader.vue";
+
+const MAX_FILE_SIZE = 100 * 1024 * 1024;
 
 const storeFileData = ref<StoreFile[]>([]);
 const queryFileDto = ref<QueryFileDto>({ page: 1, pageSize: 10, fileName: "" });
@@ -148,8 +364,131 @@ const isUploading = ref(false);
 const isLoading = ref(false);
 const storeFileTotal = ref(0);
 const selectedFiles = ref<any[]>([]);
-const fileList = ref<UploadUserFile[]>();
+const fileList = ref<UploadUserFile[]>([]);
 
+// ---------------- 分片策略与参数 ----------------
+const strategyKey = ref<ChunkStrategyKey>(DEFAULT_STRATEGY_KEY);
+const activeDef = computed(() => getStrategyDef(strategyKey.value) || STRATEGY_DEFS[0]);
+const chunkSize = ref(activeDef.value.chunkSize);
+const chunkOverlap = ref(activeDef.value.overlap);
+const maxOverlap = computed(() => Math.max(0, Math.floor((chunkSize.value || activeDef.value.minSize) / 2)));
+
+// ---------------- 实时预览 ----------------
+const previewUid = ref<number>();
+const previewData = ref<ChunkPreview | null>(null);
+const previewError = ref("");
+const previewLoading = ref(false);
+let previewTimer: ReturnType<typeof setTimeout> | undefined;
+let previewSeq = 0;
+
+const previewTarget = computed<UploadUserFile | undefined>(() => {
+  const list = fileList.value || [];
+  return list.find((f) => f.uid === previewUid.value) || list[0];
+});
+const extraFileCount = computed(() => Math.max(0, (fileList.value?.length || 0) - 1));
+
+const selectStrategy = (key: ChunkStrategyKey) => {
+  if (strategyKey.value === key || isUploading.value) return;
+  const def = getStrategyDef(key);
+  if (!def) return;
+  strategyKey.value = key;
+  chunkSize.value = def.chunkSize;
+  chunkOverlap.value = def.overlap;
+};
+
+// 分片长度变小时，确保重叠不超过上限
+watch(chunkSize, (val) => {
+  const limit = Math.max(0, Math.floor((val || 0) / 2));
+  if (chunkOverlap.value > limit) {
+    chunkOverlap.value = limit;
+  }
+});
+
+const runPreview = async (seq: number) => {
+  const target = previewTarget.value;
+  const file = target?.raw;
+  if (!file) return;
+  if (file.size > MAX_FILE_SIZE) {
+    previewData.value = null;
+    previewError.value = "文件超过 100MB，暂不支持预览";
+    if (seq === previewSeq) previewLoading.value = false;
+    return;
+  }
+  const def = activeDef.value;
+  const form = new FormData();
+  form.append("file", file);
+  form.append("strategy", strategyKey.value);
+  form.append("chunkSize", String(chunkSize.value || def.chunkSize));
+  form.append("chunkOverlap", String(def.supportOverlap ? chunkOverlap.value || 0 : 0));
+
+  try {
+    const res = await previewChunksApi(form);
+    if (seq !== previewSeq) return;
+    const body = res.data;
+    if (body.code === 0) {
+      previewData.value = body.data as ChunkPreview;
+      previewError.value = "";
+    } else {
+      previewData.value = null;
+      previewError.value = body.message || "分片预览失败";
+    }
+  } catch (err: any) {
+    if (seq !== previewSeq) return;
+    previewData.value = null;
+    previewError.value = err?.response?.data?.message || err?.message || "分片预览请求失败";
+  } finally {
+    if (seq === previewSeq) {
+      previewLoading.value = false;
+    }
+  }
+};
+
+const schedulePreview = (delay = 350) => {
+  if (previewTimer) {
+    clearTimeout(previewTimer);
+    previewTimer = undefined;
+  }
+  previewSeq++;
+  const seq = previewSeq;
+  if (!previewTarget.value?.raw) {
+    previewLoading.value = false;
+    return;
+  }
+  previewLoading.value = true;
+  previewError.value = "";
+  previewTimer = setTimeout(() => runPreview(seq), delay);
+};
+
+// 文件列表变化（添加 / 移除 / 清空）
+watch(
+  () => (fileList.value || []).map((f) => `${f.uid}:${f.name}`).join(","),
+  () => {
+    const list = fileList.value || [];
+    if (!list.some((f) => f.uid === previewUid.value)) {
+      previewUid.value = list[0]?.uid;
+    }
+    if (!list.length) {
+      previewSeq++;
+      if (previewTimer) {
+        clearTimeout(previewTimer);
+        previewTimer = undefined;
+      }
+      previewData.value = null;
+      previewError.value = "";
+      previewLoading.value = false;
+      return;
+    }
+    schedulePreview(120);
+  }
+);
+
+watch([strategyKey, chunkSize, chunkOverlap, previewUid], () => {
+  if (previewTarget.value?.raw) {
+    schedulePreview(350);
+  }
+});
+
+// ---------------- 文件列表 ----------------
 const formatDate = (time: Date | string) => {
   if (!time) return "—";
   return format(new Date(time), "yyyy-MM-dd HH:mm");
@@ -192,23 +531,29 @@ const handleSearch = () => {
 const uploadFile = () => {
   const files: File[] = [];
   fileList.value?.forEach((e) => {
-    files.push(e.raw as File);
+    if (e.raw) files.push(e.raw as File);
   });
   if (files.length === 0) {
     ElMessage({ type: "warning", message: "请先选择要上传的文件" });
     return;
   }
 
-  const maxSize = 100 * 1024 * 1024;
   for (const file of files) {
-    if (file.size > maxSize) {
+    if (file.size > MAX_FILE_SIZE) {
       ElMessage({ type: "error", message: `文件 ${file.name} 超过了最大上传大小限制 (100MB)` });
       return;
     }
   }
 
+  const def = activeDef.value;
+  const options = {
+    strategy: strategyKey.value,
+    chunkSize: chunkSize.value || def.chunkSize,
+    chunkOverlap: def.supportOverlap ? chunkOverlap.value || 0 : 0,
+  };
+
   isUploading.value = true;
-  uploadFileApi(files)
+  uploadFileApi(files, options)
     .then((res) => {
       if (res.data.code == 0) {
         ElMessage({ type: "success", message: res.data.data });
@@ -220,7 +565,7 @@ const uploadFile = () => {
     })
     .catch((err) => {
       console.error(err);
-      ElMessage({ type: "error", message: err });
+      ElMessage({ type: "error", message: err?.response?.data?.message || err?.message || "上传失败" });
     })
     .finally(() => {
       isUploading.value = false;
@@ -328,36 +673,74 @@ const batchDownload = () => {
 onMounted(() => {
   loadStoreFileData();
 });
+
+onBeforeUnmount(() => {
+  if (previewTimer) clearTimeout(previewTimer);
+});
 </script>
 
 <style scoped>
-.upload-card {
-  padding: 18px 20px 20px;
+.setup-card {
+  padding: 20px;
 }
+
+.setup-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.setup-left {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.block-head__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.block-head__title .el-icon {
+  color: var(--brand-600);
+}
+
+.block-head__sub {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
 .uploader :deep(.el-upload) {
   width: 100%;
 }
 .uploader :deep(.el-upload-dragger) {
   width: 100%;
-  padding: 30px 20px;
+  padding: 22px 16px;
   display: flex;
   flex-direction: column;
   align-items: center;
 }
 .uploader__icon {
-  width: 46px;
-  height: 46px;
-  border-radius: 14px;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
   background: var(--brand-50);
   color: var(--brand-600);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 22px;
-  margin-bottom: 10px;
+  font-size: 20px;
+  margin-bottom: 8px;
 }
 .uploader__title {
-  font-size: 14px;
+  font-size: 13.5px;
   color: var(--text-regular);
 }
 .uploader__title em {
@@ -367,11 +750,390 @@ onMounted(() => {
   cursor: pointer;
 }
 .uploader__sub {
-  margin-top: 6px;
+  margin-top: 4px;
   font-size: 12px;
   color: var(--text-tertiary);
 }
 
+/* ---------------- 策略配置 ---------------- */
+.config-block {
+  padding: 14px;
+  border: 1px solid var(--border-base);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+}
+.config-block__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.config-block__title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.config-block__hint {
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+}
+
+.strategy-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.strategy-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 10px;
+  text-align: left;
+  border: 1px solid var(--border-base);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  cursor: pointer;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+  font-family: inherit;
+}
+.strategy-card:hover:not(:disabled) {
+  border-color: var(--brand-500);
+}
+.strategy-card:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+.strategy-card.is-active {
+  border-color: var(--brand-500);
+  background: var(--brand-50);
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.12);
+}
+.strategy-card__top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.strategy-card__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--brand-50);
+  color: var(--brand-600);
+  flex-shrink: 0;
+}
+.strategy-card.is-active .strategy-card__icon {
+  background: var(--brand-600);
+  color: #fff;
+}
+.strategy-card__label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+.strategy-card__tag {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 10px;
+  line-height: 1;
+  padding: 3px 5px;
+  border-radius: 4px;
+  color: var(--text-secondary);
+  background: var(--bg-hover);
+}
+.strategy-card__tag.is-recommend {
+  color: var(--brand-700);
+  background: var(--brand-100);
+}
+.strategy-card__desc {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.strategy-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--brand-50);
+  color: var(--brand-700);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.strategy-note .el-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.param-list {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.param-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.param-row__label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--text-primary);
+}
+.param-row__label em {
+  font-style: normal;
+  font-weight: 400;
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+}
+.param-row__control {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.param-row__control :deep(.el-slider) {
+  flex: 1;
+  margin-right: 4px;
+}
+.param-number {
+  width: 96px;
+  flex-shrink: 0;
+}
+.param-unit {
+  width: 34px;
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+.param-tip {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-tertiary);
+}
+
+/* ---------------- 预览面板 ---------------- */
+.preview-pane {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-base);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  overflow: hidden;
+  min-height: 520px;
+}
+.preview-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border-light);
+  background: var(--bg-subtle);
+}
+.preview-head__main {
+  min-width: 0;
+}
+.preview-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.preview-title .el-icon {
+  color: var(--brand-600);
+}
+.preview-sub {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.preview-file {
+  color: var(--brand-600);
+  font-weight: 550;
+}
+.preview-file-select {
+  width: 160px;
+  flex-shrink: 0;
+}
+
+.preview-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 16px 16px;
+}
+
+.preview-stats {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  min-width: 0;
+}
+.stat span {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+.stat strong {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--text-primary);
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.stat strong em {
+  margin-left: 2px;
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+}
+
+.preview-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 10px 0 8px;
+  flex-wrap: wrap;
+}
+.preview-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-full);
+  background: var(--brand-50);
+  border: 1px solid var(--brand-100);
+  color: var(--brand-700);
+  font-size: 11.5px;
+  font-weight: 550;
+}
+.preview-truncated {
+  font-size: 11.5px;
+  color: var(--warning-600);
+}
+
+.chunk-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  max-height: 520px;
+  padding-right: 4px;
+}
+.chunk-card {
+  border: 1px solid var(--border-base);
+  border-left: 3px solid var(--brand-500);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  padding: 8px 11px 10px;
+}
+.chunk-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+.chunk-card__idx {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--brand-600);
+}
+.chunk-card__len {
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+.chunk-card__text {
+  margin: 0;
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--text-regular);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.preview-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 36px 16px;
+  text-align: center;
+  border: 1px dashed var(--border-base);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+}
+.preview-empty__icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--brand-50);
+  color: var(--brand-500);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  margin-bottom: 4px;
+}
+.preview-empty p {
+  font-size: 13px;
+  color: var(--text-regular);
+}
+.preview-empty span {
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+.preview-empty.is-error {
+  border-color: #fecaca;
+  background: var(--danger-50);
+}
+.preview-empty.is-error .preview-empty__icon {
+  background: #fee2e2;
+  color: var(--danger-600);
+}
+.preview-empty.is-error p {
+  color: var(--danger-600);
+}
+
+/* ---------------- 列表与其他 ---------------- */
 .count-pill {
   display: inline-flex;
   align-items: center;
@@ -436,5 +1198,44 @@ onMounted(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-primary);
+}
+
+.chunk-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.chunk-meta__count {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 5px;
+  background: var(--brand-50);
+  border: 1px solid var(--brand-100);
+  color: var(--brand-700);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.chunk-meta__strategy {
+  font-size: 12px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 1080px) {
+  .setup-grid {
+    grid-template-columns: 1fr;
+  }
+  .preview-pane {
+    min-height: 420px;
+  }
+  .preview-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 </style>
