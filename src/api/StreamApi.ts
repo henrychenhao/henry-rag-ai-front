@@ -58,13 +58,17 @@ export const getStreamChat = (
     onMessage: ResultCallBack,
     onError: ResultCallBack,
     onClose: ResultCallBack,
-    sources?: string[]
+    sources?: string[],
+    sessionId?: number
 ) => {
     const ctrl = new AbortController();
     
     // 统一使用POST请求发送数据
     const formData = new FormData();
     formData.append('message', message);
+    if (sessionId) {
+        formData.append('sessionId', String(sessionId));
+    }
     if (sources && sources.length > 0) {
         sources.forEach(source => {
             formData.append('sources', source);

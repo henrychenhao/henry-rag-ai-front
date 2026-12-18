@@ -14,6 +14,35 @@
     </PageHeader>
 
     <div class="chat-shell card">
+      <!-- 会话列表侧栏 -->
+      <aside class="session-side">
+        <button class="new-chat-btn" type="button" @click="startNewChat">
+          <el-icon :size="15"><Plus /></el-icon>
+          <span>新对话</span>
+        </button>
+        <div class="session-list">
+          <div
+            v-for="s in sessions"
+            :key="s.id"
+            class="session-item"
+            :class="{ 'is-active': s.id === activeSessionId }"
+            @click="switchSession(s.id)"
+          >
+            <el-icon class="session-item__icon" :size="14"><ChatDotRound /></el-icon>
+            <span class="session-item__title" :title="s.title">{{ s.title || '新对话' }}</span>
+            <button
+              class="session-item__del"
+              type="button"
+              title="删除会话"
+              @click.stop="handleDeleteSession(s)"
+            >
+              <el-icon :size="12"><Delete /></el-icon>
+            </button>
+          </div>
+          <p v-if="sessions.length === 0" class="session-empty">还没有历史会话</p>
+        </div>
+      </aside>
+
       <!-- 会话主区 -->
       <section class="chat-main">
         <div class="chat-messages" ref="messageContainer">
@@ -172,10 +201,17 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { marked } from 'marked'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { ChatApi, type ChatMessage } from '@/api/ChatApi'
 import { getStreamChat } from '@/api/StreamApi'
 import { queryFileApi } from '@/api/KnowHubApi'
+import {
+  createSessionApi,
+  listSessionsApi,
+  listMessagesApi,
+  deleteSessionApi,
+  type ChatSessionInfo,
+} from '@/api/SessionApi'
 import { StoreFile } from '@/api/data'
 import PageHeader from '@/components/PageHeader.vue'
 
@@ -260,11 +296,102 @@ const handleRagSend = async () => {
   await sendMessage(ChatApi.RagChat)
 }
 
+/* ---------------- 会话管理 ---------------- */
+const sessions = ref<ChatSessionInfo[]>([])
+/** 当前激活会话，null 表示新对话（首次发送时懒创建） */
+const activeSessionId = ref<number | null>(null)
+
+/** 加载会话列表，并默认选中最近一个 */
+const loadSessions = async (selectLatest = true) => {
+  try {
+    const res: any = await listSessionsApi()
+    if (res.code === 0) {
+      sessions.value = res.data || []
+      if (selectLatest && activeSessionId.value === null && sessions.value.length > 0) {
+        await switchSession(sessions.value[0].id)
+      }
+    }
+  } catch (err) {
+    console.error('加载会话列表失败:', err)
+  }
+}
+
+/** 切换会话：加载该会话历史消息 */
+const switchSession = async (sessionId: number) => {
+  if (isLoading.value) return
+  activeSessionId.value = sessionId
+  messages.value = []
+  try {
+    const res: any = await listMessagesApi(sessionId)
+    if (res.code === 0) {
+      messages.value = (res.data || []).map((m: any) => ({
+        role: m.role === 'user' ? ('user' as const) : ('assistant' as const),
+        content: m.content,
+      }))
+      scrollToBottom()
+    }
+  } catch (err) {
+    ElMessage({ type: 'error', message: '加载历史消息失败' })
+  }
+}
+
+/** 新对话：不立即创建，首次发送时懒创建，避免产生空会话 */
+const startNewChat = () => {
+  if (isLoading.value) return
+  activeSessionId.value = null
+  messages.value = []
+}
+
+/** 删除会话 */
+const handleDeleteSession = async (session: ChatSessionInfo) => {
+  try {
+    await ElMessageBox.confirm(`确定删除会话「${session.title || '新对话'}」吗？聊天记录将不可恢复。`, '删除会话', {
+      confirmButtonText: '删除',
+      cancelButtonText: '取消',
+      type: 'warning',
+      confirmButtonClass: 'el-button--danger',
+    })
+    const res: any = await deleteSessionApi(session.id)
+    if (res.code === 0) {
+      sessions.value = sessions.value.filter((s) => s.id !== session.id)
+      if (activeSessionId.value === session.id) {
+        startNewChat()
+      }
+      ElMessage({ type: 'success', message: '会话已删除' })
+    } else {
+      ElMessage({ type: 'error', message: res.message || '删除失败' })
+    }
+  } catch {
+    /* 用户取消 */
+  }
+}
+
+/** 发送前若无会话则懒创建，返回会话 ID */
+const ensureSession = async (firstQuestion: string): Promise<number | null> => {
+  if (activeSessionId.value !== null) return activeSessionId.value
+  try {
+    const res: any = await createSessionApi(firstQuestion)
+    if (res.code === 0) {
+      activeSessionId.value = res.data.id
+      sessions.value.unshift(res.data)
+      return res.data.id
+    }
+    ElMessage({ type: 'error', message: res.message || '创建会话失败' })
+  } catch (err) {
+    console.error('创建会话失败:', err)
+    ElMessage({ type: 'error', message: '创建会话失败' })
+  }
+  return null
+}
+
 const sendMessage = async (url: string) => {
   const currentInput = userInput.value
   messages.value.push({ role: 'user', content: currentInput })
   userInput.value = ''
   isLoading.value = true
+
+  // 无激活会话则懒创建（标题取首条提问）
+  const sessionId = await ensureSession(currentInput)
 
   messages.value.push({ role: 'assistant', content: '', isTyping: true })
   const reactiveMessage = messages.value[messages.value.length - 1]
@@ -306,12 +433,14 @@ const sendMessage = async (url: string) => {
     }
     isLoading.value = false
     reactiveMessage.isTyping = false
+    // 刷新会话列表（标题、活跃时间排序可能变化）
+    loadSessions(false)
   }
 
   if (fileSources.length > 0) {
-    getStreamChat(currentInput, url, onChunk, onError, onClose, fileSources)
+    getStreamChat(currentInput, url, onChunk, onError, onClose, fileSources, sessionId ?? undefined)
   } else {
-    getStreamChat(currentInput, url, onChunk, onError, onClose)
+    getStreamChat(currentInput, url, onChunk, onError, onClose, undefined, sessionId ?? undefined)
   }
 }
 
@@ -334,7 +463,8 @@ const copyMessage = async (content: string) => {
 }
 
 const clearMessages = () => {
-  messages.value = []
+  // 兼容保留：与新对话同语义
+  startNewChat()
 }
 
 const renderMarkdown = (content: string) => {
@@ -348,6 +478,8 @@ const renderMarkdown = (content: string) => {
 
 onMounted(() => {
   loadKnowledgeFiles()
+  // 加载历史会话并默认选中最近一个，刷新后不再丢聊天记录
+  loadSessions()
 })
 </script>
 
@@ -368,6 +500,108 @@ onMounted(() => {
   min-height: 0;
   display: flex;
   overflow: hidden;
+}
+
+/* ---------------- 会话列表侧栏 ---------------- */
+.session-side {
+  width: 232px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--border-light);
+  background: var(--bg-subtle);
+  min-height: 0;
+}
+.new-chat-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin: 14px 12px 10px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--brand-200);
+  background: var(--brand-50);
+  color: var(--brand-700);
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.new-chat-btn:hover {
+  background: var(--brand-100);
+  border-color: var(--brand-500);
+}
+.session-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.session-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 9px;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: all 0.14s ease;
+}
+.session-item:hover {
+  background: var(--bg-surface);
+  border-color: var(--border-light);
+}
+.session-item.is-active {
+  background: var(--brand-50);
+  border-color: var(--brand-100);
+}
+.session-item__icon {
+  color: var(--text-tertiary);
+  flex-shrink: 0;
+}
+.session-item.is-active .session-item__icon {
+  color: var(--brand-600);
+}
+.session-item__title {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--text-regular);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.session-item.is-active .session-item__title {
+  color: var(--brand-700);
+  font-weight: 550;
+}
+.session-item__del {
+  flex-shrink: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  padding: 3px;
+  border-radius: 4px;
+  opacity: 0;
+  transition: opacity 0.14s ease, color 0.14s ease;
+}
+.session-item:hover .session-item__del {
+  opacity: 1;
+}
+.session-item__del:hover {
+  color: var(--danger-600);
+  background: var(--danger-50);
+}
+.session-empty {
+  font-size: 12px;
+  color: var(--text-tertiary);
+  text-align: center;
+  padding: 20px 0;
 }
 
 /* ---------------- 会话区 ---------------- */
@@ -870,6 +1104,12 @@ onMounted(() => {
 @media (max-width: 1180px) {
   .chat-side {
     display: none;
+  }
+}
+
+@media (max-width: 860px) {
+  .session-side {
+    width: 180px;
   }
 }
 </style>
