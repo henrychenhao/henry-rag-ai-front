@@ -91,7 +91,7 @@
     </section>
 
     <!-- 分类信息对话框 -->
-    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="480px" :close-on-click-modal="false">
+    <el-dialog align-center v-model="dialogVisible" :title="dialogTitle" width="480px" :close-on-click-modal="false">
       <el-form ref="categoryFormRef" :model="categoryForm" :rules="categoryRules" label-width="88px">
         <el-form-item label="分类名称" prop="categoryName">
           <el-input v-model="categoryForm.categoryName" placeholder="2 到 20 个字符" />

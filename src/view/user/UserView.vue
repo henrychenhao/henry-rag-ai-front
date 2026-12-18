@@ -112,7 +112,7 @@
     </section>
 
     <!-- 用户信息对话框 -->
-    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="520px" :close-on-click-modal="false">
+    <el-dialog align-center v-model="dialogVisible" :title="dialogTitle" width="520px" :close-on-click-modal="false">
       <el-form
         ref="userFormRef"
         :model="userForm"

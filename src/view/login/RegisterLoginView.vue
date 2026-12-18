@@ -152,7 +152,7 @@
     </section>
 
     <!-- ============ 编辑资料对话框 ============ -->
-    <el-dialog v-model="profileDialogVisible" title="编辑资料" width="520px" :close-on-click-modal="false">
+    <el-dialog align-center v-model="profileDialogVisible" title="编辑资料" width="520px" :close-on-click-modal="false">
       <el-form :model="editForm" ref="editFormRef" label-width="88px">
         <el-form-item label="用户名" prop="userName">
           <el-input v-model="editForm.userName" placeholder="请输入用户名" />
@@ -180,7 +180,7 @@
     </el-dialog>
 
     <!-- ============ 注册对话框 ============ -->
-    <el-dialog v-model="registerDialogVisible" title="创建账号" width="520px" :close-on-click-modal="false">
+    <el-dialog align-center v-model="registerDialogVisible" title="创建账号" width="520px" :close-on-click-modal="false">
       <el-form :model="registerForm" ref="registerFormRef" label-width="88px">
         <el-form-item label="用户名" prop="userName" :rules="[{ required: true, message: '请输入用户名', trigger: 'blur' }]">
           <el-input v-model="registerForm.userName" placeholder="用于登录，建议英文或数字" />
@@ -211,7 +211,7 @@
     </el-dialog>
 
     <!-- ============ 修改密码对话框 ============ -->
-    <el-dialog v-model="passwordDialogVisible" title="修改密码" width="520px" :close-on-click-modal="false">
+    <el-dialog align-center v-model="passwordDialogVisible" title="修改密码" width="520px" :close-on-click-modal="false">
       <el-form ref="passwordFormRef" :model="passwordForm" :rules="passwordRules" label-width="88px">
         <el-form-item label="原密码" prop="oldPassword">
           <el-input v-model="passwordForm.oldPassword" type="password" show-password placeholder="请输入原密码" />

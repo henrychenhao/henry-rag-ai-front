@@ -1,5 +1,5 @@
 <template>
-  <!-- 登录页：全屏独立，不套工作台外壳 -->
+  <!-- 未登录的登录页：全屏独立，不套工作台外壳；已登录后 /login 即个人中心，套外壳 -->
   <RouterView v-if="isAuthPage" />
 
   <!-- 工作台：侧边栏 + 顶栏 + 内容区 -->
@@ -24,7 +24,8 @@ import BasicAside from "@/components/BasicAside.vue";
 import AppTopbar from "@/components/AppTopbar.vue";
 
 const route = useRoute();
-const isAuthPage = computed(() => route.name === "login");
+// 仅未登录时登录页全屏独立；已登录访问 /login 渲染为个人中心，套工作台外壳
+const isAuthPage = computed(() => route.name === "login" && !localStorage.getItem("token"));
 
 const collapsed = ref(localStorage.getItem("aside-collapsed") === "1");
 watch(collapsed, (v) => localStorage.setItem("aside-collapsed", v ? "1" : "0"));

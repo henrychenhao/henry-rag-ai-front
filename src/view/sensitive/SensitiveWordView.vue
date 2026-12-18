@@ -99,7 +99,7 @@
     </section>
 
     <!-- 新增敏感词对话框 -->
-    <el-dialog v-model="dialogVisible" title="新增敏感词" width="480px" :close-on-click-modal="false">
+    <el-dialog align-center v-model="dialogVisible" title="新增敏感词" width="480px" :close-on-click-modal="false">
       <el-form ref="formRef" :model="sensitiveForm" :rules="formRules" label-width="80px">
         <el-form-item label="敏感词" prop="word">
           <el-input v-model="sensitiveForm.word" placeholder="请输入需要拦截的词" />

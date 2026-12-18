@@ -126,21 +126,40 @@
   box-shadow: var(--shadow-lg);
   padding: 0;
   overflow: hidden;
+  border: 1px solid var(--border-light);
 }
 .el-dialog__header {
-  padding: 18px 22px 14px;
+  padding: 18px 24px 16px;
   margin: 0;
   border-bottom: 1px solid var(--border-light);
 }
 .el-dialog__title {
   font-size: 15.5px;
   font-weight: 600;
+  color: var(--text-primary);
+}
+.el-dialog__headerbtn {
+  top: 18px;
+  right: 20px;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-xs);
+  font-size: 15px;
+  color: var(--text-tertiary);
+}
+.el-dialog__headerbtn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
 }
 .el-dialog__body {
-  padding: 20px 22px;
+  padding: 22px 24px;
+  color: var(--text-regular);
 }
 .el-dialog__footer {
-  padding: 14px 22px 18px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 24px 18px;
   border-top: 1px solid var(--border-light);
 }
 .el-overlay {
