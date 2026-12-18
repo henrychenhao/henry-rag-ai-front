@@ -18,3 +18,6 @@ yarn-debug.log*
 yarn-error.log*
 .DS_Store
 Thumbs.db
+
+# 本地临时产物（截图、脚本等）
+.temp/

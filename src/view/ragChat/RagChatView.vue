@@ -1,53 +1,183 @@
 <template>
-  <div class="chat-container">
-    <el-card class="box-card">
-      <div class="chat-messages" ref="messageContainer">
-        <div v-for="(message, index) in messages" :key="index" 
-             :class="['message', message.role === 'user' ? 'user-message' : 'assistant-message']">
-          <div class="message-wrapper">
-            <div class="message-content" :class="{ 'typing': message.isTyping }" v-html="renderMarkdown(message.content)">
+  <div class="chat-page">
+    <PageHeader
+      eyebrow="知识库问答"
+      icon="ChatDotRound"
+      title="AI 问答"
+      description="基于你的知识库做检索增强问答：勾选右侧文档，回答将被限定在这些资料的范围内，并支持逐字流式输出。"
+    >
+      <template #actions>
+        <el-button :disabled="messages.length === 0" @click="clearMessages">
+          <el-icon><Delete /></el-icon>清空对话
+        </el-button>
+      </template>
+    </PageHeader>
+
+    <div class="chat-shell card">
+      <!-- 会话主区 -->
+      <section class="chat-main">
+        <div class="chat-messages" ref="messageContainer">
+          <!-- 欢迎态 -->
+          <div v-if="messages.length === 0" class="welcome">
+            <div class="welcome__mark">
+              <el-icon :size="30"><MagicStick /></el-icon>
             </div>
-            
-            <el-button
-              class="copy-button"
-              type="text"
+            <h2>今天想从知识库里了解什么？</h2>
+            <p>支持对已上传的文档提问，也可以直接进行通用对话。</p>
+            <div class="welcome__chips">
+              <button
+                v-for="s in suggestions"
+                :key="s"
+                type="button"
+                class="suggest-chip"
+                @click="useSuggestion(s)"
+              >
+                <el-icon :size="13"><Right /></el-icon>{{ s }}
+              </button>
+            </div>
+          </div>
+
+          <!-- 消息列表 -->
+          <div
+            v-for="(message, index) in messages"
+            :key="index"
+            :class="['msg', message.role === 'user' ? 'msg--user' : 'msg--assistant']"
+          >
+            <span class="msg__avatar">
+              <template v-if="message.role === 'user'">{{ userInitial }}</template>
+              <el-icon v-else :size="16"><MagicStick /></el-icon>
+            </span>
+            <div class="msg__body">
+              <div class="msg__meta">
+                <span>{{ message.role === 'user' ? '你' : 'AI 助手' }}</span>
+                <button class="msg__copy" type="button" title="复制回答" @click="copyMessage(message.content)">
+                  <el-icon :size="13"><DocumentCopy /></el-icon>
+                </button>
+              </div>
+              <div
+                v-if="!message.isTyping || message.content"
+                class="msg__bubble"
+                :class="{ 'msg__bubble--typing': message.isTyping }"
+                v-html="renderMarkdown(message.content)"
+              ></div>
+              <div v-else class="msg__bubble msg__bubble--thinking">
+                <span></span><span></span><span></span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 输入区 -->
+        <div class="composer">
+          <div class="composer__files" v-if="selectedFiles.length">
+            <el-tag
+              v-for="id in selectedFiles"
+              :key="id"
+              closable
+              effect="light"
               size="small"
-              @click="copyMessage(message.content)"
+              @close="removeSelectedFile(id)"
             >
-              <el-icon><Document /></el-icon>
+              {{ getFileNameById(id) }}
+            </el-tag>
+            <button class="link-btn" type="button" @click="selectedFiles = []">清空引用</button>
+          </div>
+          <el-input
+            v-model="userInput"
+            type="textarea"
+            :autosize="{ minRows: 2, maxRows: 6 }"
+            resize="none"
+            class="composer__input"
+            placeholder="输入问题，Enter 发送，Shift + Enter 换行…"
+            @keydown.enter.exact.prevent="handleRagSend"
+          />
+          <div class="composer__bar">
+            <div class="composer__left">
+              <el-popover placement="top-start" :width="300" trigger="click" popper-class="file-popover">
+                <template #reference>
+                  <button class="tool-btn" type="button">
+                    <el-icon :size="15"><Paperclip /></el-icon>
+                    <span>知识库引用</span>
+                    <span class="tool-btn__count" v-if="selectedFiles.length">{{ selectedFiles.length }}</span>
+                  </button>
+                </template>
+                <p class="popover-title">选择检索范围</p>
+                <el-input v-model="fileKeyword" size="small" placeholder="搜索文件名" clearable class="popover-search" />
+                <div class="popover-list">
+                  <div
+                    v-for="file in filteredFiles"
+                    :key="file.id"
+                    class="popover-item"
+                    @click="toggleFile(file)"
+                  >
+                    <el-checkbox :model-value="selectedFiles.includes(String(file.id))" @click.stop />
+                    <span class="popover-item__name">{{ file.fileName }}</span>
+                  </div>
+                  <p v-if="filteredFiles.length === 0" class="popover-empty">没有匹配的文件</p>
+                </div>
+              </el-popover>
+              <span class="composer__hint">
+                {{ selectedFiles.length ? `已限定 ${selectedFiles.length} 份文档` : '未限定范围，将检索全部知识库' }}
+              </span>
+            </div>
+            <el-button
+              type="primary"
+              class="send-btn"
+              :loading="isLoading"
+              :disabled="!userInput.trim()"
+              @click="handleRagSend"
+            >
+              <el-icon v-if="!isLoading" :size="15"><Promotion /></el-icon>
+              <span>发送</span>
             </el-button>
           </div>
         </div>
-      </div>
+      </section>
 
-      <div class="input-container">
-        <el-input
-          v-model="userInput"
-          type="textarea"
-          :rows="3"
-          placeholder="请输入您的问题..."
-          @keyup.enter="handleRagSend"
-        />
-      </div>
-
-      <div class="button-group">
-        <el-button type="primary" @click="handleRagSend" :loading="isLoading">RAG回答</el-button>
-        <el-button type="warning" @click="clearMessages">清空对话</el-button>
-      </div>
-    </el-card>
+      <!-- 知识库侧栏 -->
+      <aside class="chat-side">
+        <div class="side-head">
+          <div>
+            <h4>知识库文档</h4>
+            <p>{{ knowledgeFiles.length }} 份文件可用</p>
+          </div>
+          <el-tag size="small" effect="plain" round>RAG</el-tag>
+        </div>
+        <el-input v-model="sideKeyword" size="small" placeholder="搜索文档…" clearable class="side-search">
+          <template #prefix><el-icon><Search /></el-icon></template>
+        </el-input>
+        <div class="side-list">
+          <div
+            v-for="file in sideFiles"
+            :key="file.id"
+            class="side-item"
+            :class="{ 'is-checked': selectedFiles.includes(String(file.id)) }"
+            @click="toggleFile(file)"
+          >
+            <el-checkbox :model-value="selectedFiles.includes(String(file.id))" @click.stop />
+            <span class="side-item__icon">{{ fileExt(file.fileName) }}</span>
+            <span class="side-item__name" :title="file.fileName">{{ file.fileName }}</span>
+          </div>
+          <p v-if="sideFiles.length === 0" class="side-empty">暂无文档，先去「我的知识库」上传</p>
+        </div>
+        <p class="side-tip">
+          <el-icon :size="13"><InfoFilled /></el-icon>
+          <span>勾选文档后提问<br />回答将限定在所选文档范围内</span>
+        </p>
+      </aside>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, nextTick } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { marked } from 'marked'
-import { Document } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { ChatApi, type ChatMessage } from '@/api/ChatApi'
 import { getStreamChat } from '@/api/StreamApi'
 import { queryFileApi } from '@/api/KnowHubApi'
 import { StoreFile } from '@/api/data'
- 
+import PageHeader from '@/components/PageHeader.vue'
 
 const messages = ref<ChatMessage[]>([])
 const userInput = ref('')
@@ -55,449 +185,671 @@ const isLoading = ref(false)
 const messageContainer = ref<HTMLElement | null>(null)
 const knowledgeFiles = ref<StoreFile[]>([])
 const selectedFiles = ref<string[]>([])
+const fileKeyword = ref('')
+const sideKeyword = ref('')
 
-// 加载知识库文件列表
+const userInitial = (localStorage.getItem('userRole') || 'U').charAt(0).toUpperCase()
+
+const suggestions = [
+  '帮我总结知识库里的核心内容',
+  '这些文档中关于技术架构的要点是什么？',
+  '列出与 RAG 检索流程相关的关键步骤',
+]
+
+/** 加载知识库文件列表 */
 const loadKnowledgeFiles = () => {
-  const params = { 
-    page: 0, 
-    pageSize: 100, // 假设一页最多加载100个文件
-    fileName: "" 
-  }
-  
+  const params = { page: 1, pageSize: 100, fileName: '' }
   queryFileApi(params)
     .then((res) => {
       if (res.code == 0) {
-        const data = res.data;
-        knowledgeFiles.value = data.records || [];
+        knowledgeFiles.value = res.data.records || []
       } else {
-        ElMessage({
-          type: 'error',
-          message: res.message,
-        });
+        ElMessage({ type: 'error', message: res.message })
       }
     })
     .catch((err) => {
-      ElMessage({
-        type: 'error',
-        message: err,
-      });
-    });
-};
-
-// 处理普通对话
-const handleSend = async () => {
-  if (!userInput.value.trim() || isLoading.value) return
-  await sendMessage(ChatApi.Chat)
+      ElMessage({ type: 'error', message: err })
+    })
 }
 
-// 处理RAG对话
+const filteredFiles = computed(() => {
+  const kw = fileKeyword.value.trim().toLowerCase()
+  return kw ? knowledgeFiles.value.filter((f) => f.fileName.toLowerCase().includes(kw)) : knowledgeFiles.value
+})
+
+const sideFiles = computed(() => {
+  const kw = sideKeyword.value.trim().toLowerCase()
+  return kw ? knowledgeFiles.value.filter((f) => f.fileName.toLowerCase().includes(kw)) : knowledgeFiles.value
+})
+
+/** 勾选 / 取消勾选知识库文件 */
+const toggleFile = (file: StoreFile) => {
+  const id = String(file.id)
+  const idx = selectedFiles.value.indexOf(id)
+  if (idx > -1) {
+    selectedFiles.value.splice(idx, 1)
+  } else {
+    selectedFiles.value.push(id)
+  }
+}
+
+const removeSelectedFile = (id: string) => {
+  const idx = selectedFiles.value.indexOf(id)
+  if (idx > -1) selectedFiles.value.splice(idx, 1)
+}
+
+const getFileNameById = (id: string) => {
+  const file = knowledgeFiles.value.find((f) => String(f.id) === id)
+  return file ? file.fileName : '未知文件'
+}
+
+/** 取文件后缀作为类型标识 */
+const fileExt = (name: string) => {
+  const ext = name.split('.').pop() || ''
+  return (ext.length > 4 ? ext.slice(0, 4) : ext).toUpperCase() || 'DOC'
+}
+
+const useSuggestion = (text: string) => {
+  userInput.value = text
+  handleRagSend()
+}
+
+/** RAG 问答 */
 const handleRagSend = async () => {
   if (!userInput.value.trim() || isLoading.value) return
-  await sendMessage(ChatApi.RagChat, selectedFiles.value)
+  await sendMessage(ChatApi.RagChat)
 }
 
-// 发送消息通用方法
-const sendMessage = async (url: string, selectedFileIds: string[] = []) => {
-  messages.value.push({
-    role: 'user',
-    content: userInput.value
-  })
-
+const sendMessage = async (url: string) => {
   const currentInput = userInput.value
+  messages.value.push({ role: 'user', content: currentInput })
   userInput.value = ''
   isLoading.value = true
 
-  messages.value.push({
-    role: 'assistant',
-    content: '正在思考中...', // 建议初始设为空字符串或思考中，看你需求
-    isTyping: true
-  })
-   // 2. 关键步骤：从 messages.value 数组中获取刚才 push 进去的【响应式对象】
-   // 这样修改它时，Vue 才能监听到
-  const lastIndex = messages.value.length - 1
-  const reactiveMessage = messages.value[lastIndex]
-  // --- 修改结束 ---
+  messages.value.push({ role: 'assistant', content: '', isTyping: true })
+  const reactiveMessage = messages.value[messages.value.length - 1]
+  scrollToBottom()
 
-  // 如果初始内容是"正在思考中..."，在收到第一个字符时可能需要清空它，或者保留它
-  // 这里假设你想保留"正在思考中..."直到流开始，或者直接覆盖，下面逻辑稍微调整一下:
-  // 建议：初始 content 设为 ''，或者在收到第一个包时清空 '正在思考中...'
-  let isFirstChunk = true;
- 
-  // 获取选中的文件名
-  const fileSources = selectedFileIds.map(id => {
-    const file = knowledgeFiles.value.find(f => f.id === id)
-    return file ? file.fileName : ''
-  }).filter(name => name !== '')
-  
-  // 使用更新后的getStreamChat函数，它始终使用POST请求
-  if (fileSources.length > 0) {
-    // 有文件选择时，传递sources参数
-    getStreamChat(currentInput, url, (value) => {
-      const text = value.data;
-      
-      // 如果是第一包数据，且当前内容是占位符，先清空
-      if (isFirstChunk && reactiveMessage.content === '正在思考中...') {
-        reactiveMessage.content = '';
-        isFirstChunk = false;
-      }
+  // 选中的文件 → 文件名列表，作为检索范围
+  const fileSources = selectedFiles.value
+    .map((id) => getFileNameById(id))
+    .filter((name) => name !== '未知文件')
 
-      // 3. 修改响应式对象
-      reactiveMessage.content += text 
-      
-      // 滚动到底部
-      scrollToBottom()
-
-    }, (error) => {
-      window.console.error('Error:', error)
-      reactiveMessage.content = '抱歉，发生了错误，请稍后重试。'
-    }, () => { 
-      isLoading.value = false
-      reactiveMessage.isTyping = false
-    }, fileSources)
-  } else {
-    // 无文件选择时，不传递sources参数
-    getStreamChat(currentInput, url, (value) => {
-      const text = value.data;
-      
-      // 如果是第一包数据，且当前内容是占位符，先清空
-      if (isFirstChunk && reactiveMessage.content === '正在思考中...') {
-        reactiveMessage.content = '';
-        isFirstChunk = false;
-      }
-
-      // 3. 修改响应式对象
-      reactiveMessage.content += text 
-      
-      // 滚动到底部
-      scrollToBottom()
-
-    }, (error) => {
-      window.console.error('Error:', error)
-      reactiveMessage.content = '抱歉，发生了错误，请稍后重试。'
-    }, () => { 
-      isLoading.value = false
-      reactiveMessage.isTyping = false
-    })
+  const onChunk = (value: any) => {
+    reactiveMessage.content += value.data
+    scrollToBottom()
   }
-};
+  const onError = (error: any) => {
+    console.error('Error:', error)
+    reactiveMessage.content = '抱歉，发生了错误，请稍后重试。'
+  }
+  const onClose = () => {
+    isLoading.value = false
+    reactiveMessage.isTyping = false
+  }
 
-// 滚动到底部
-const scrollToBottom = () => {
-  if (!messageContainer.value) return
-  
-  const container = messageContainer.value
-  
-  // 1. 立即尝试滚动（应对普通更新）
-  container.scrollTop = container.scrollHeight
-  
-  // 2. 延迟再次滚动（应对流式输出中的浏览器重绘延迟）
-  setTimeout(() => {
-    container.scrollTop = container.scrollHeight
-  }, 100) // 100ms 的延迟通常能解决渲染滞后问题
+  if (fileSources.length > 0) {
+    getStreamChat(currentInput, url, onChunk, onError, onClose, fileSources)
+  } else {
+    getStreamChat(currentInput, url, onChunk, onError, onClose)
+  }
 }
 
-// 复制消息
+const scrollToBottom = () => {
+  const container = messageContainer.value
+  if (!container) return
+  container.scrollTop = container.scrollHeight
+  setTimeout(() => {
+    container.scrollTop = container.scrollHeight
+  }, 100)
+}
+
 const copyMessage = async (content: string) => {
   try {
     await navigator.clipboard.writeText(content)
-    ElMessage({
-      message: '复制成功',
-      type: 'success',
-      duration: 2000
-    })
-  } catch (err) {
-    ElMessage({
-      message: '复制失败',
-      type: 'error',
-      duration: 2000
-    })
+    ElMessage({ message: '已复制到剪贴板', type: 'success', duration: 1600 })
+  } catch {
+    ElMessage({ message: '复制失败', type: 'error', duration: 1600 })
   }
 }
 
-// 清空对话
 const clearMessages = () => {
-  messages.value = [{
-    role: 'assistant',
-    content: '你好！我是AI助手，请问有什么可以帮助你的吗？'
-  }]
+  messages.value = []
 }
 
-// Markdown渲染
 const renderMarkdown = (content: string) => {
   try {
-    return marked(content, {
-      breaks: true,
-      gfm: true
-    })
+    return marked(content, { breaks: true, gfm: true })
   } catch (error) {
     console.error('Markdown parsing error:', error)
     return content
   }
 }
 
-// 处理文件选择变化
-const handleFileSelectionChange = (value: string[]) => {
-  selectedFiles.value = value
-}
-
-// 移除选中的文件
-const removeSelectedFile = (fileId: string) => {
-  const index = selectedFiles.value.indexOf(fileId)
-  if (index > -1) {
-    selectedFiles.value.splice(index, 1)
-  }
-}
-
-// 根据文件ID获取文件名
-const getFileNameById = (fileId: string) => {
-  const file = knowledgeFiles.value.find(f => f.id === fileId)
-  return file ? file.fileName : ''
-}
-
-// 根据文件ID获取截断的文件名
-const getFileNameByLength = (fileId: string, maxLength: number) => {
-  const fileName = getFileNameById(fileId)
-  if (fileName.length <= maxLength) {
-    return fileName
-  }
-  return fileName.substring(0, maxLength) + '...'
-}
-
 onMounted(() => {
-  messages.value.push({
-    role: 'assistant',
-    content: '你好！我是AI助手，请问有什么可以帮助你的吗？'
-  })
-  
-  // 加载知识库文件列表
   loadKnowledgeFiles()
 })
 </script>
 
-<style scoped lang="less">
-.chat-container {
-  height: 100vh;
-  padding: 20px;
-  box-sizing: border-box;
-  overflow: hidden;
-
-  .box-card {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    
-    :deep(.el-card__body) {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      padding: 20px;
-      overflow: hidden;
-    }
-  }
-}
-
-.file-selection-container {
-  margin-bottom: 15px;
-  padding: 10px;
-  background-color: #f8f9fa;
-  border: 1px solid #ebeef5;
-  border-radius: 4px;
-
-  .file-selection-header {
-    margin-bottom: 10px;
-
-    .file-selection-label {
-      display: block;
-      margin-bottom: 5px;
-      font-weight: bold;
-      color: #606266;
-    }
-  }
-
-  .selected-files-info {
-    margin-top: 10px;
-    padding: 10px;
-    background-color: #e6f7ff;
-    border: 1px solid #91d5ff;
-    border-radius: 4px;
-
-    span {
-      display: block;
-      margin-bottom: 8px;
-      font-weight: 500;
-      color: #1890ff;
-    }
-  }
-}
-
-.file-selection-inline {
+<style scoped>
+.chat-page {
+  height: calc(100vh - var(--topbar-height));
   display: flex;
-  align-items: center;
-  padding: 5px;
-  flex-wrap: nowrap;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px 28px 20px;
+  max-width: var(--content-max-width);
+  margin: 0 auto;
+  box-sizing: border-box;
 }
 
-.file-selection-inline .file-selection-label {
-  margin-right: 10px;
-  font-weight: 500;
-  color: #606266;
-  font-size: 14px;
+.chat-shell {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
 }
 
-.selected-files-popover {
-  max-height: 200px;
-  overflow-y: auto;
+/* ---------------- 会话区 ---------------- */
+.chat-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .chat-messages {
   flex: 1;
   overflow-y: auto;
-  margin-bottom: 15px;
-  padding: 10px;
-  border: 1px solid #ebeef5;
+  padding: 26px 28px 10px;
+  scroll-behavior: smooth;
+}
+
+/* 欢迎态 */
+.welcome {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 20px;
+}
+.welcome__mark {
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  background: var(--brand-50);
+  color: var(--brand-600);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 18px;
+  border: 1px solid var(--brand-100);
+}
+.welcome h2 {
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+}
+.welcome p {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.welcome__chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 26px;
+  max-width: 620px;
+}
+.suggest-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 14px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-base);
+  background: var(--bg-surface);
+  color: var(--text-regular);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.suggest-chip:hover {
+  border-color: var(--brand-200);
+  background: var(--brand-50);
+  color: var(--brand-700);
+}
+
+/* 消息 */
+.msg {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 22px;
+  max-width: 86%;
+}
+.msg--user {
+  flex-direction: row-reverse;
+  margin-left: auto;
+}
+.msg__avatar {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.msg--user .msg__avatar {
+  background: var(--brand-gradient);
+  color: #fff;
+}
+.msg--assistant .msg__avatar {
+  background: var(--brand-50);
+  color: var(--brand-600);
+  border: 1px solid var(--brand-100);
+}
+.msg__body {
+  min-width: 0;
+}
+.msg__meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+  margin-bottom: 5px;
+}
+.msg--user .msg__meta {
+  justify-content: flex-end;
+}
+.msg__copy {
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  padding: 2px;
   border-radius: 4px;
+  opacity: 0;
+  transition: opacity 0.16s ease, color 0.16s ease;
+}
+.msg:hover .msg__copy {
+  opacity: 1;
+}
+.msg__copy:hover {
+  color: var(--brand-600);
+  background: var(--brand-50);
+}
+.msg__bubble {
+  padding: 11px 15px;
+  border-radius: 12px;
+  font-size: 13.8px;
+  line-height: 1.75;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+.msg--assistant .msg__bubble {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  color: var(--text-primary);
+  border-top-left-radius: 4px;
+}
+.msg--user .msg__bubble {
+  background: var(--brand-600);
+  color: #fff;
+  border-top-right-radius: 4px;
+}
+
+/* 思考中动画 */
+.msg__bubble--thinking {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 14px 16px;
+}
+.msg__bubble--thinking span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brand-400, #818cf8);
+  animation: blink 1.2s infinite ease-in-out;
+}
+.msg__bubble--thinking span:nth-child(2) {
+  animation-delay: 0.18s;
+}
+.msg__bubble--thinking span:nth-child(3) {
+  animation-delay: 0.36s;
+}
+@keyframes blink {
+  0%, 80%, 100% { opacity: 0.25; transform: translateY(0); }
+  40% { opacity: 1; transform: translateY(-2px); }
+}
+
+/* Markdown 排版 */
+.msg__bubble :deep(p) {
+  margin: 0 0 8px;
+}
+.msg__bubble :deep(p:last-child) {
+  margin-bottom: 0;
+}
+.msg__bubble :deep(h1),
+.msg__bubble :deep(h2),
+.msg__bubble :deep(h3),
+.msg__bubble :deep(h4) {
+  margin: 14px 0 8px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.msg__bubble :deep(h1) { font-size: 17px; }
+.msg__bubble :deep(h2) { font-size: 16px; }
+.msg__bubble :deep(h3) { font-size: 14.5px; }
+.msg__bubble :deep(ul),
+.msg__bubble :deep(ol) {
+  padding-left: 20px;
+  margin: 8px 0;
+}
+.msg__bubble :deep(li) {
+  margin: 3px 0;
+}
+.msg__bubble :deep(pre) {
+  background: #0f172a;
+  color: #e2e8f0;
+  padding: 14px 16px;
+  border-radius: 10px;
+  overflow-x: auto;
+  font-size: 12.5px;
+  line-height: 1.6;
+  margin: 10px 0;
+}
+.msg__bubble :deep(pre code) {
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font-family: var(--font-mono);
+}
+.msg__bubble :deep(code) {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  background: rgba(99, 102, 241, 0.08);
+  color: var(--brand-700);
+  padding: 1.5px 5px;
+  border-radius: 5px;
+}
+.msg__bubble :deep(blockquote) {
+  margin: 10px 0;
+  padding: 4px 0 4px 12px;
+  border-left: 3px solid var(--brand-200);
+  color: var(--text-secondary);
+}
+.msg__bubble :deep(table) {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 10px 0;
+  font-size: 12.8px;
+}
+.msg__bubble :deep(th),
+.msg__bubble :deep(td) {
+  border: 1px solid var(--border-base);
+  padding: 6px 10px;
+  text-align: left;
+}
+.msg__bubble :deep(th) {
+  background: var(--bg-subtle);
+  font-weight: 600;
+}
+.msg__bubble :deep(a) {
+  color: var(--brand-600);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.msg--user .msg__bubble :deep(a) {
+  color: #fff;
+}
+
+/* ---------------- 输入区 ---------------- */
+.composer {
+  border-top: 1px solid var(--border-light);
+  padding: 14px 18px 16px;
+  background: var(--bg-surface);
+}
+.composer__files {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.link-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.link-btn:hover {
+  color: var(--brand-600);
+}
+.composer__input :deep(.el-textarea__inner) {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-base);
+  box-shadow: none;
+  padding: 11px 13px;
+  font-size: 13.8px;
+  line-height: 1.65;
+  background: var(--bg-surface);
+}
+.composer__input :deep(.el-textarea__inner:focus) {
+  border-color: var(--brand-500);
+  box-shadow: 0 0 0 3px var(--brand-50);
+}
+.composer__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+}
+.composer__left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-base);
+  background: var(--bg-surface);
+  color: var(--text-regular);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  white-space: nowrap;
+}
+.tool-btn:hover {
+  border-color: var(--brand-200);
+  color: var(--brand-700);
+  background: var(--brand-50);
+}
+.tool-btn__count {
+  background: var(--brand-600);
+  color: #fff;
+  font-size: 10.5px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.composer__hint {
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.send-btn {
+  height: 34px;
+  padding: 0 18px;
+  border-radius: var(--radius-sm);
+  font-weight: 550;
+}
+
+/* 引用弹层 */
+.popover-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 8px;
+}
+.popover-search {
+  margin-bottom: 8px;
+}
+.popover-list {
+  max-height: 260px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.popover-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  font-size: 12.5px;
+}
+.popover-item:hover {
+  background: var(--bg-hover);
+}
+.popover-item__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-regular);
+}
+.popover-empty,
+.side-empty {
+  font-size: 12px;
+  color: var(--text-tertiary);
+  padding: 10px 6px;
+  text-align: center;
+}
+
+/* ---------------- 右侧知识库 ---------------- */
+.chat-side {
+  width: 288px;
+  flex-shrink: 0;
+  border-left: 1px solid var(--border-light);
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
   min-height: 0;
-
-  &::-webkit-scrollbar {
-    width: 6px;
-  }
-
-  &::-webkit-scrollbar-thumb {
-    background-color: #909399;
-    border-radius: 3px;
-  }
-
-  &::-webkit-scrollbar-track {
-    background-color: #f0f2f5;
-  }
 }
-
-.message {
-  margin-bottom: 15px;
-  max-width: 80%;
-
-  &.user-message {
-    margin-left: auto;
-    text-align: right;
-
-    .message-wrapper {
-      flex-direction: row-reverse;
-      justify-content: flex-start;
-    }
-
-    .message-content {
-      background-color: #007AFF;
-      color: white;
-    }
-  }
-
-  &.assistant-message {
-    margin-right: auto;
-    text-align: left;
-  }
-}
-
-.message-wrapper {
+.side-head {
   display: flex;
   align-items: flex-start;
+  justify-content: space-between;
   gap: 8px;
+  padding: 16px 18px 10px;
 }
-
-.message-content {
-  display: inline-block;
-  padding: 10px 15px;
-  border-radius: 10px;
-  background-color: #f0f0f0;
-  word-break: break-word;
-  font-size: 14px;
-
-  :deep(p) {
-    margin: 0;
-    line-height: 1.5;
-  }
-
-  :deep(pre) {
-    background-color: #f8f8f8;
-    padding: 10px;
-    border-radius: 4px;
-    overflow-x: auto;
-    font-size: 13px;
-  }
-
-  :deep(code) {
-    font-family: Consolas, Monaco, 'Andale Mono', monospace;
-    background-color: #f8f8f8;
-    padding: 2px 4px;
-    border-radius: 3px;
-    font-size: 13px;
-  }
-
-  :deep(ul), :deep(ol) {
-    padding-left: 20px;
-    margin: 8px 0;
-  }
-
-  :deep(blockquote) {
-    margin: 8px 0;
-    padding-left: 10px;
-    border-left: 4px solid #ddd;
-    color: #666;
-  }
-
-  &.typing {
-    &::after {
-      content: '...';
-      animation: ellipsis 1.5s infinite;
-    }
-  }
+.side-head h4 {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
 }
-
-@keyframes ellipsis {
-  0% { content: '.'; }
-  33% { content: '..'; }
-  66% { content: '...'; }
-  100% { content: '.'; }
+.side-head p {
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+  margin-top: 2px;
 }
-
-.copy-button {
-  opacity: 0;
-  transition: opacity 0.3s;
-  padding: 4px;
-  height: auto;
-
-  &:hover {
-    opacity: 1;
-  }
+.side-search {
+  margin: 0 14px 10px;
 }
-
-.input-container {
-  margin-top: auto;
+.side-search :deep(.el-input__wrapper) {
+  background: var(--bg-surface);
+}
+.side-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 12px 12px;
+  padding: 8px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
   display: flex;
-  gap: 10px;
-  padding: 10px;
-  background-color: #fff;
-  border: 1px solid #ebeef5;
-  border-radius: 4px;
-  min-height: 100px;
-
-  .el-textarea {
-    flex: 1;
-  }
+  flex-direction: column;
+  gap: 2px;
 }
-
-.button-group {
+.side-item {
   display: flex;
-  justify-content: flex-end;
   align-items: center;
-  gap: 10px;
-  margin-top: 10px;
-  padding: 10px 0;
-  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: all 0.14s ease;
+}
+.side-item:hover {
+  background: var(--bg-surface);
+  border-color: var(--border-light);
+}
+.side-item.is-checked {
+  background: var(--brand-50);
+  border-color: var(--brand-100);
+}
+.side-item__icon {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--brand-600);
+  background: var(--bg-surface);
+  border: 1px solid var(--brand-100);
+  border-radius: 4px;
+  padding: 2px 4px;
+  letter-spacing: 0.02em;
+  flex-shrink: 0;
+}
+.side-item__name {
+  font-size: 12.3px;
+  color: var(--text-regular);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.side-tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0 16px;
+  padding: 0 0 14px;
+  font-size: 11.3px;
+  line-height: 1.7;
+  color: var(--text-tertiary);
+  text-wrap: pretty;
+}
 
-  .el-button {
-    width: 120px;
-    height: 40px;
-    font-size: 14px;
+@media (max-width: 1180px) {
+  .chat-side {
+    display: none;
   }
 }
 </style>

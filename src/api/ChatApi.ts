@@ -67,6 +67,7 @@ export const sendChatMessageWithSSE = (
 ) => {
   return getStreamChat(
     encodeURIComponent(message),
+    ChatApi.Chat,
     onMessage,
     onError,
     onClose

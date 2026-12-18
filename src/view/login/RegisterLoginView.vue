@@ -1,193 +1,243 @@
 <template>
-  <div class="login-container">
-    <el-form 
-      v-if="!isLoggedIn" 
-      :model="loginForm" 
-      ref="formRef" 
-      label-width="100px"
-      v-loading="isLoading"
-      element-loading-text="处理中..."
-      element-loading-background="rgba(255, 255, 255, 0.8)"
-    >
-      <el-form-item label="用户名" prop="userName" :rules="[{ required: true, message: '请输入用户名', trigger: 'blur' }]">
-        <el-input v-model="loginForm.userName" placeholder="请输入用户名"></el-input>
-      </el-form-item>
-      <el-form-item label="密码" prop="password" :rules="[{ required: true, message: '请输入密码', trigger: 'blur' }]">
-        <el-input v-model="loginForm.password" type="password" placeholder="请输入密码"></el-input>
-      </el-form-item>
-      <el-form-item>
-        <el-button type="primary" @click="handleLogin">登录</el-button>
-        <el-button type="success" @click="showRegisterDialog">注册</el-button>
-      </el-form-item>
-    </el-form>
+  <!-- ==================== 未登录：分栏登录页 ==================== -->
+  <div class="auth" v-if="!isLoggedIn">
+    <section class="auth__aside">
+      <div class="auth__brand">
+        <div class="brand-mark">
+          <svg viewBox="0 0 24 24" fill="none">
+            <path
+              d="M4 6.5C4 5.12 5.12 4 6.5 4h5.2c3.9 0 7.1 3.2 7.1 7.1 0 2.2-1 4.2-2.6 5.5l2.3 3.1-3.2 1.3-1.9-2.6a7.1 7.1 0 0 1-1.7.2H6.5A2.5 2.5 0 0 1 4 16.1V6.5Z"
+              fill="white" fill-opacity=".95" />
+            <circle cx="10" cy="11" r="1.6" fill="#6366F1" />
+            <circle cx="15" cy="11" r="1.6" fill="#8B5CF6" />
+          </svg>
+        </div>
+        <span>Henry RAG</span>
+      </div>
 
-    <div v-else class="welcome-container">
-      <h1 class="welcome-title">欢迎使用基于RAG技术的个人知识库AI问答系统</h1>
-      <div class="user-profile">
-        <el-dropdown @command="handleCommand">
-          <el-avatar :size="50" :src="avatarUrl" @error="() => true">
+      <h1 class="auth__headline">把散落的文档<br />变成可对话的知识</h1>
+      <p class="auth__lead">
+        基于 RAG 检索增强生成，接入你的私有知识库，让每一次提问都有据可依。
+      </p>
+
+      <ul class="auth__features">
+        <li>
+          <span class="feature-icon"><el-icon><Search /></el-icon></span>
+          <div>
+            <strong>语义检索</strong>
+            <p>向量化匹配，跨文档定位相关片段</p>
+          </div>
+        </li>
+        <li>
+          <span class="feature-icon"><el-icon><Collection /></el-icon></span>
+          <div>
+            <strong>多格式知识库</strong>
+            <p>支持 PDF、Word、Markdown、Excel 等文档</p>
+          </div>
+        </li>
+        <li>
+          <span class="feature-icon"><el-icon><ChatDotRound /></el-icon></span>
+          <div>
+            <strong>流式问答</strong>
+            <p>逐字输出回答，并标注引用来源</p>
+          </div>
+        </li>
+      </ul>
+
+      <p class="auth__foot">Spring AI · Milvus · 阿里云百炼 · 本地私有部署</p>
+    </section>
+
+    <section class="auth__main">
+      <div class="auth-card">
+        <h2 class="auth-card__title">欢迎回来</h2>
+        <p class="auth-card__sub">登录后即可开始与知识库对话</p>
+
+        <el-form
+          :model="loginForm"
+          ref="formRef"
+          class="auth-form"
+          v-loading="isLoading"
+          element-loading-text="登录中..."
+          @keyup.enter="handleLogin"
+        >
+          <el-form-item prop="userName" :rules="[{ required: true, message: '请输入用户名', trigger: 'blur' }]">
+            <el-input v-model="loginForm.userName" size="large" placeholder="用户名">
+              <template #prefix><el-icon><User /></el-icon></template>
+            </el-input>
+          </el-form-item>
+          <el-form-item prop="password" :rules="[{ required: true, message: '请输入密码', trigger: 'blur' }]">
+            <el-input v-model="loginForm.password" size="large" type="password" show-password placeholder="密码">
+              <template #prefix><el-icon><Lock /></el-icon></template>
+            </el-input>
+          </el-form-item>
+
+          <el-button type="primary" size="large" class="auth-submit" :loading="isLoading" @click="handleLogin">
+            登 录
+          </el-button>
+        </el-form>
+
+        <div class="auth-alt">
+          还没有账号？
+          <el-button link type="primary" @click="showRegisterDialog">立即注册</el-button>
+        </div>
+      </div>
+      <p class="auth-copyright">© 2026 Henry RAG · 知识库 AI 问答系统</p>
+    </section>
+  </div>
+
+  <!-- ==================== 已登录：个人中心 ==================== -->
+  <div v-else class="page">
+    <PageHeader eyebrow="账户" icon="User" title="个人中心" description="查看与维护你的账号信息、登录凭证。">
+      <template #actions>
+        <el-button @click="showPasswordDialog">修改密码</el-button>
+        <el-button type="primary" @click="startEdit">编辑资料</el-button>
+      </template>
+    </PageHeader>
+
+    <section class="profile-grid">
+      <div class="card profile-card">
+        <div class="profile-card__hero">
+          <el-avatar :size="64" :src="avatarUrl" class="profile-avatar">
             {{ userInfo.userName?.charAt(0)?.toUpperCase() }}
           </el-avatar>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item command="profile">个人信息</el-dropdown-item>
-              <el-dropdown-item command="password">修改密码</el-dropdown-item>
-              <el-dropdown-item command="logout">退出登录</el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
-      </div>
-    </div>
-
-    <!-- 个人信息对话框 -->
-    <el-dialog
-      v-model="profileDialogVisible"
-      title="个人信息"
-      width="500px"
-      :close-on-click-modal="false"
-    >
-      <div class="user-info" v-if="!isEditing">
-        <div class="info-item">
-          <span class="info-label"><el-icon><User /></el-icon> 姓名</span>
-          <span class="info-value">{{ userInfo.name }}</span>
+          <div class="profile-identity">
+            <h3>{{ userInfo.name || userInfo.userName }}</h3>
+            <p>@{{ userInfo.userName }} · {{ userInfo.sex || '—' }}</p>
+          </div>
+          <el-tag :type="userInfo.status === 1 ? 'success' : 'danger'" effect="light" round>
+            {{ userInfo.status === 1 ? '账号正常' : '已禁用' }}
+          </el-tag>
         </div>
-        <div class="info-item">
-          <span class="info-label"><el-icon><UserFilled /></el-icon> 用户名</span>
-          <span class="info-value">{{ userInfo.userName }}</span>
+        <div class="profile-meta">
+          <div class="meta-item">
+            <span class="meta-label">手机号</span>
+            <span class="meta-value">{{ userInfo.phone || '—' }}</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">身份证号</span>
+            <span class="meta-value text-mono">{{ userInfo.idNumber || '—' }}</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">注册时间</span>
+            <span class="meta-value">{{ userInfo.createTime || '—' }}</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">最近更新</span>
+            <span class="meta-value">{{ userInfo.updateTime || '—' }}</span>
+          </div>
         </div>
-        <div class="info-item">
-          <span class="info-label"><el-icon><Iphone /></el-icon> 手机号</span>
-          <span class="info-value">{{ userInfo.phone }}</span>
-        </div>
-        <div class="info-item">
-          <span class="info-label"><el-icon><Male /></el-icon> 性别</span>
-          <span class="info-value">{{ userInfo.sex }}</span>
-        </div>
-        <div class="info-item">
-          <span class="info-label"><el-icon><Document /></el-icon> 身份证号</span>
-          <span class="info-value">{{ userInfo.idNumber }}</span>
-        </div>
-        <div class="info-item">
-          <span class="info-label"><el-icon><Timer /></el-icon> 创建时间</span>
-          <span class="info-value">{{ userInfo.createTime }}</span>
-        </div>
-        <div class="info-item">
-          <el-button type="primary" @click="showPasswordDialog">修改密码</el-button>
+        <div class="profile-actions">
+          <el-button text type="danger" @click="handleLogout">
+            <el-icon><SwitchButton /></el-icon>退出登录
+          </el-button>
         </div>
       </div>
 
-      <el-form v-else :model="editForm" ref="editFormRef" label-width="100px">
+      <div class="card profile-tips">
+        <h4>安全建议</h4>
+        <ul>
+          <li>定期更换登录密码，避免与其他平台重复</li>
+          <li>不要在公共设备上保持登录状态</li>
+          <li>敏感操作请确认当前账号权限</li>
+        </ul>
+        <el-divider />
+        <h4>当前权限</h4>
+        <p class="profile-tips__role">
+          <el-tag size="small" effect="plain">
+            {{ roleLabel }}
+          </el-tag>
+          <span class="text-tertiary">{{ roleDesc }}</span>
+        </p>
+      </div>
+    </section>
+
+    <!-- ============ 编辑资料对话框 ============ -->
+    <el-dialog v-model="profileDialogVisible" title="编辑资料" width="520px" :close-on-click-modal="false">
+      <el-form :model="editForm" ref="editFormRef" label-width="88px">
         <el-form-item label="用户名" prop="userName">
-          <el-input v-model="editForm.userName" placeholder="请输入用户名"></el-input>
+          <el-input v-model="editForm.userName" placeholder="请输入用户名" />
         </el-form-item>
         <el-form-item label="姓名" prop="name">
-          <el-input v-model="editForm.name" placeholder="请输入姓名"></el-input>
+          <el-input v-model="editForm.name" placeholder="请输入姓名" />
         </el-form-item>
         <el-form-item label="手机号" prop="phone">
-          <el-input v-model="editForm.phone" placeholder="请输入手机号"></el-input>
+          <el-input v-model="editForm.phone" placeholder="请输入手机号" />
         </el-form-item>
         <el-form-item label="性别" prop="sex">
           <el-select v-model="editForm.sex" placeholder="请选择性别">
-            <el-option label="男" value="男"></el-option>
-            <el-option label="女" value="女"></el-option>
+            <el-option label="男" value="男" />
+            <el-option label="女" value="女" />
           </el-select>
         </el-form-item>
         <el-form-item label="身份证号" prop="idNumber">
-          <el-input v-model="editForm.idNumber" placeholder="请输入身份证号"></el-input>
+          <el-input v-model="editForm.idNumber" placeholder="请输入身份证号" />
         </el-form-item>
       </el-form>
-
       <template #footer>
-        <span class="dialog-footer">
-          <template v-if="!isEditing">
-            <el-button @click="profileDialogVisible = false">关闭</el-button>
-            <el-button type="primary" @click="startEdit">修改</el-button>
-          </template>
-          <template v-else>
-            <el-button @click="cancelEdit">取消</el-button>
-            <el-button type="primary" @click="handleUpdate">保存</el-button>
-          </template>
-        </span>
+        <el-button @click="cancelEdit">取消</el-button>
+        <el-button type="primary" @click="handleUpdate">保存</el-button>
       </template>
     </el-dialog>
 
-    <el-dialog
-      v-model="registerDialogVisible"
-      title="注册"
-      width="30%"
-      :close-on-click-modal="false"
-    >
-      <el-form :model="registerForm" ref="registerFormRef" label-width="100px">
+    <!-- ============ 注册对话框 ============ -->
+    <el-dialog v-model="registerDialogVisible" title="创建账号" width="520px" :close-on-click-modal="false">
+      <el-form :model="registerForm" ref="registerFormRef" label-width="88px">
         <el-form-item label="用户名" prop="userName" :rules="[{ required: true, message: '请输入用户名', trigger: 'blur' }]">
-          <el-input v-model="registerForm.userName" placeholder="请输入用户名"></el-input>
+          <el-input v-model="registerForm.userName" placeholder="用于登录，建议英文或数字" />
         </el-form-item>
         <el-form-item label="密码" prop="password" :rules="[{ required: true, message: '请输入密码', trigger: 'blur' }]">
-          <el-input v-model="registerForm.password" type="password" placeholder="请输入密码"></el-input>
-        </el-form-item>
-        <el-form-item label="手机号" prop="phone" :rules="[{ required: true, message: '请输入手机号', trigger: 'blur' }]">
-          <el-input v-model="registerForm.phone" placeholder="请输入手机号"></el-input>
+          <el-input v-model="registerForm.password" type="password" show-password placeholder="至少 5 位" />
         </el-form-item>
         <el-form-item label="姓名" prop="name" :rules="[{ required: true, message: '请输入姓名', trigger: 'blur' }]">
-          <el-input v-model="registerForm.name" placeholder="请输入姓名"></el-input>
+          <el-input v-model="registerForm.name" placeholder="请输入姓名" />
+        </el-form-item>
+        <el-form-item label="手机号" prop="phone" :rules="[{ required: true, message: '请输入手机号', trigger: 'blur' }]">
+          <el-input v-model="registerForm.phone" placeholder="请输入手机号" />
         </el-form-item>
         <el-form-item label="性别" prop="sex">
           <el-select v-model="registerForm.sex" placeholder="请选择性别">
-            <el-option label="男" value="男"></el-option>
-            <el-option label="女" value="女"></el-option>
+            <el-option label="男" value="男" />
+            <el-option label="女" value="女" />
           </el-select>
         </el-form-item>
         <el-form-item label="身份证号" prop="idNumber" :rules="[{ required: true, message: '请输入身份证号', trigger: 'blur' }]">
-          <el-input v-model="registerForm.idNumber" placeholder="请输入身份证号"></el-input>
+          <el-input v-model="registerForm.idNumber" placeholder="请输入身份证号" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <span class="dialog-footer">
-          <el-button @click="registerDialogVisible = false">取消</el-button>
-          <el-button type="primary" @click="handleRegister">注册</el-button>
-        </span>
+        <el-button @click="registerDialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="handleRegister">注册</el-button>
       </template>
     </el-dialog>
 
-    <!-- 修改密码对话框 -->
-    <el-dialog
-      v-model="passwordDialogVisible"
-      title="修改密码"
-      width="500px"
-      :close-on-click-modal="false"
-    >
-      <el-form
-        ref="passwordFormRef"
-        :model="passwordForm"
-        :rules="passwordRules"
-        label-width="100px"
-      >
+    <!-- ============ 修改密码对话框 ============ -->
+    <el-dialog v-model="passwordDialogVisible" title="修改密码" width="520px" :close-on-click-modal="false">
+      <el-form ref="passwordFormRef" :model="passwordForm" :rules="passwordRules" label-width="88px">
         <el-form-item label="原密码" prop="oldPassword">
-          <el-input v-model="passwordForm.oldPassword" type="password" placeholder="请输入原密码" />
+          <el-input v-model="passwordForm.oldPassword" type="password" show-password placeholder="请输入原密码" />
         </el-form-item>
         <el-form-item label="新密码" prop="newPassword">
-          <el-input v-model="passwordForm.newPassword" type="password" placeholder="请输入新密码" />
+          <el-input v-model="passwordForm.newPassword" type="password" show-password placeholder="请输入新密码" />
         </el-form-item>
         <el-form-item label="确认密码" prop="confirmPassword">
-          <el-input v-model="passwordForm.confirmPassword" type="password" placeholder="请再次输入新密码" />
+          <el-input v-model="passwordForm.confirmPassword" type="password" show-password placeholder="请再次输入新密码" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <span class="dialog-footer">
-          <el-button @click="passwordDialogVisible = false">取消</el-button>
-          <el-button type="primary" @click="handleUpdatePassword">确定</el-button>
-        </span>
+        <el-button @click="passwordDialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="handleUpdatePassword">确定</el-button>
       </template>
     </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
-import {ElMessage, FormInstance, FormRules} from 'element-plus'
-import { User, UserFilled, Iphone, Male, Document, Timer } from '@element-plus/icons-vue'
+import { ref, computed, onMounted } from 'vue'
+import { ElMessage, ElMessageBox, FormInstance, FormRules } from 'element-plus'
 import router from '@/router'
 import { BASE_URL } from '@/http/config'
 import { updatePasswordApi } from '@/api/UserApi'
+import PageHeader from '@/components/PageHeader.vue'
 
 interface UserInfo {
   id: number;
@@ -204,57 +254,32 @@ interface UserInfo {
   updateUser: string | null;
 }
 
-const loginForm = ref({
-  userName: '',
-  password: '',
-})
+const loginForm = ref({ userName: '', password: '' })
+const formRef = ref<FormInstance>()
 
 const registerForm = ref({
-  name: '',
-  userName: '',
-  password: '',
-  phone: '',
-  sex: '男',
-  idNumber: '',
-  status: 1
+  name: '', userName: '', password: '', phone: '', sex: '男', idNumber: '', status: 1
 })
 
 const registerDialogVisible = ref(false)
 const isLoggedIn = ref(false)
 const userInfo = ref<UserInfo>({
-  id: 0,
-  name: '',
-  userName: '',
-  password: '',
-  phone: '',
-  sex: '',
-  idNumber: '',
-  status: 1,
-  createTime: '',
-  updateTime: '',
-  createUser: null,
-  updateUser: null
+  id: 0, name: '', userName: '', password: '', phone: '', sex: '', idNumber: '',
+  status: 1, createTime: '', updateTime: '', createUser: null, updateUser: null
 })
 const profileDialogVisible = ref(false)
 const avatarUrl = ref('')
 const isLoading = ref(false)
 const isEditing = ref(false)
-const editForm = ref({
-  id: 0,
-  userName: '',
-  name: '',
-  phone: '',
-  sex: '',
-  idNumber: ''
-})
+const editForm = ref({ id: 0, userName: '', name: '', phone: '', sex: '', idNumber: '' })
 const passwordDialogVisible = ref(false)
 const passwordFormRef = ref<FormInstance>()
-const passwordForm = ref({
-  id: 0,
-  oldPassword: '',
-  newPassword: '',
-  confirmPassword: ''
-})
+const passwordForm = ref({ id: 0, oldPassword: '', newPassword: '', confirmPassword: '' })
+
+const roleLabel = computed(() => (localStorage.getItem('userRole') === 'admin' ? '管理员' : '普通用户'))
+const roleDesc = computed(() =>
+  localStorage.getItem('userRole') === 'admin' ? '可管理用户、日志与敏感词' : '可使用问答、绘画与个人知识库'
+)
 
 const fetchUserInfo = async () => {
   try {
@@ -262,9 +287,7 @@ const fetchUserInfo = async () => {
     const userId = localStorage.getItem('userId')
     if (!token || !userId) return
     const response = await fetch(BASE_URL + `/user/${userId}`, {
-      headers: {
-        'Authorization': `Bearer ${token}`
-      }
+      headers: { 'Authorization': `Bearer ${token}` }
     })
     const data = await response.json()
     if (data.code === 0) {
@@ -276,47 +299,39 @@ const fetchUserInfo = async () => {
   }
 }
 
-const handleCommand = (command: string) => {
-  if (command === 'profile') {
-    profileDialogVisible.value = true
-  } else if (command === 'password') {
-    showPasswordDialog()
-  } else if (command === 'logout') {
+const handleLogout = async () => {
+  try {
+    await ElMessageBox.confirm('确定要退出登录吗？', '退出登录', {
+      confirmButtonText: '退出', cancelButtonText: '取消', type: 'warning'
+    })
     localStorage.removeItem('token')
     localStorage.removeItem('userRole')
     localStorage.removeItem('userId')
     isLoggedIn.value = false
     userInfo.value = {
-      id: 0,
-      name: '',
-      userName: '',
-      password: '',
-      phone: '',
-      sex: '',
-      idNumber: '',
-      status: 1,
-      createTime: '',
-      updateTime: '',
-      createUser: null,
-      updateUser: null
+      id: 0, name: '', userName: '', password: '', phone: '', sex: '', idNumber: '',
+      status: 1, createTime: '', updateTime: '', createUser: null, updateUser: null
     }
-    router.push('/login')
     ElMessage({ message: '已成功退出登录', type: 'success' })
-  }
+  } catch { /* 用户取消 */ }
 }
 
 const handleLogin = async () => {
+  if (!loginForm.value.userName || !loginForm.value.password) {
+    ElMessage({ message: '请输入用户名和密码', type: 'warning' })
+    return
+  }
   try {
     isLoading.value = true
-    const response = await fetch(BASE_URL+`/user/login?userName=${loginForm.value.userName}&password=${loginForm.value.password}`, {
-      method: 'POST',
-    })
+    const response = await fetch(
+      BASE_URL + `/user/login?userName=${loginForm.value.userName}&password=${loginForm.value.password}`,
+      { method: 'POST' }
+    )
     const data = await response.json()
     if (data.code === 0) {
       localStorage.setItem('token', data.data.token)
       localStorage.setItem('userRole', data.data.userName)
-      localStorage.setItem('userId',data.data.id)
-
+      localStorage.setItem('userId', data.data.id)
       ElMessage({ message: '登录成功', type: 'success' })
       await fetchUserInfo()
       router.push('/login')
@@ -334,27 +349,16 @@ const handleLogin = async () => {
 const handleRegister = async () => {
   try {
     isLoading.value = true
-    const response = await fetch(BASE_URL+'/user/register', {
+    const response = await fetch(BASE_URL + '/user/register', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(registerForm.value),
     })
     const data = await response.json()
     if (data.code === 0) {
       ElMessage({ message: '注册成功', type: 'success' })
       registerDialogVisible.value = false
-      // 清空注册表单
-      registerForm.value = {
-        name: '',
-        userName: '',
-        password: '',
-        phone: '',
-        sex: '男',
-        idNumber: '',
-        status: 1
-      }
+      registerForm.value = { name: '', userName: '', password: '', phone: '', sex: '男', idNumber: '', status: 1 }
     } else {
       ElMessage({ message: data.message, type: 'error' })
     }
@@ -366,9 +370,7 @@ const handleRegister = async () => {
   }
 }
 
-const showRegisterDialog = () => {
-  registerDialogVisible.value = true
-}
+const showRegisterDialog = () => { registerDialogVisible.value = true }
 
 const startEdit = () => {
   editForm.value = {
@@ -379,11 +381,13 @@ const startEdit = () => {
     sex: userInfo.value.sex,
     idNumber: userInfo.value.idNumber
   }
+  profileDialogVisible.value = true
   isEditing.value = true
 }
 
 const cancelEdit = () => {
   isEditing.value = false
+  profileDialogVisible.value = false
 }
 
 const handleUpdate = async () => {
@@ -392,17 +396,15 @@ const handleUpdate = async () => {
     const token = localStorage.getItem('token')
     const response = await fetch(BASE_URL + '/user/update', {
       method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      },
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
       body: JSON.stringify(editForm.value)
     })
     const data = await response.json()
     if (data.code === 0) {
       ElMessage({ message: '更新成功', type: 'success' })
-      await fetchUserInfo() // 重新获取用户信息
+      await fetchUserInfo()
       isEditing.value = false
+      profileDialogVisible.value = false
     } else {
       ElMessage({ message: data.message || '更新失败', type: 'error' })
     }
@@ -414,7 +416,6 @@ const handleUpdate = async () => {
   }
 }
 
-// 密码表单验证规则
 const passwordRules: FormRules = {
   oldPassword: [
     { required: true, message: '请输入原密码', trigger: 'blur' },
@@ -428,7 +429,7 @@ const passwordRules: FormRules = {
     { required: true, message: '请再次输入新密码', trigger: 'blur' },
     { min: 5, max: 20, message: '密码长度在 5 到 20 个字符', trigger: 'blur' },
     {
-      validator: (rule, value, callback) => {
+      validator: (_rule, value, callback) => {
         if (value !== passwordForm.value.newPassword) {
           callback(new Error('两次输入的密码不一致'))
         } else {
@@ -440,124 +441,341 @@ const passwordRules: FormRules = {
   ]
 }
 
-// 显示修改密码对话框
 const showPasswordDialog = () => {
-  passwordForm.value = {
-    id: userInfo.value.id,
-    oldPassword: '',
-    newPassword: '',
-    confirmPassword: ''
-  }
+  passwordForm.value = { id: userInfo.value.id, oldPassword: '', newPassword: '', confirmPassword: '' }
   passwordDialogVisible.value = true
 }
 
-// 处理修改密码
 const handleUpdatePassword = async () => {
   if (!passwordFormRef.value) return
-  
   await passwordFormRef.value.validate(async (valid: boolean) => {
-    if (valid) {
-      try {
-        isLoading.value = true
-        const response = await updatePasswordApi(passwordForm.value)
-        if (response.code === 0) {
-          ElMessage.success('密码修改成功')
-          passwordDialogVisible.value = false
-          // 清空表单
-          passwordForm.value = {
-            id: userInfo.value.id,
-            oldPassword: '',
-            newPassword: '',
-            confirmPassword: ''
-          }
-        } else {
-          ElMessage.error(response.message || '密码修改失败')
-        }
-      } catch (error) {
-        console.error('修改密码失败:', error)
-        ElMessage.error('密码修改失败，请稍后重试')
-      } finally {
-        isLoading.value = false
+    if (!valid) return
+    try {
+      isLoading.value = true
+      const response: any = await updatePasswordApi(passwordForm.value)
+      if (response.code === 0) {
+        ElMessage.success('密码修改成功')
+        passwordDialogVisible.value = false
+        passwordForm.value = { id: userInfo.value.id, oldPassword: '', newPassword: '', confirmPassword: '' }
+      } else {
+        ElMessage.error(response.message || '密码修改失败')
       }
+    } catch (error) {
+      console.error('修改密码失败:', error)
+      ElMessage.error('密码修改失败，请稍后重试')
+    } finally {
+      isLoading.value = false
     }
   })
 }
 
 onMounted(() => {
   const token = localStorage.getItem('token')
-  if (token) {
-    fetchUserInfo()
-  }
+  if (token) fetchUserInfo()
 })
 </script>
 
-<style scoped lang="less">
-.login-container {
-  width: 100%;
-  height: 100vh;
+<style scoped>
+/* ==================== 登录分栏 ==================== */
+.auth {
   display: flex;
-  justify-content: center;
-  align-items: center;
-  background-color: #f5f5f5;
+  min-height: 100vh;
+  background: var(--bg-surface);
 }
 
-.welcome-container {
-  text-align: center;
-  width: 100%;
+.auth__aside {
   position: relative;
-
-  h1 {
-    margin-bottom: 80px;
-    color: #409EFF;
-    font-size: 45px;
-  }
+  flex: 1.05;
+  display: flex;
+  flex-direction: column;
+  padding: 48px 56px;
+  color: #fff;
+  background: linear-gradient(150deg, #312e81 0%, #4f46e5 52%, #7c3aed 100%);
+  overflow: hidden;
+}
+.auth__aside::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.14) 1px, transparent 1px);
+  background-size: 24px 24px;
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.9), transparent 78%);
+  pointer-events: none;
+}
+.auth__aside::after {
+  content: "";
+  position: absolute;
+  width: 520px;
+  height: 520px;
+  right: -180px;
+  bottom: -220px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 30% 30%, rgba(168, 85, 247, 0.55), rgba(99, 102, 241, 0) 70%);
+  pointer-events: none;
 }
 
-.user-profile {
-  position: fixed;
-  top: 20px;
-  right: 20px;
-  cursor: pointer;
-  z-index: 1000;
-  color: #409EFF;
+.auth__brand {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+.brand-mark {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(6px);
+}
+.brand-mark svg { width: 24px; height: 24px; }
+
+.auth__headline {
+  position: relative;
+  margin-top: 72px;
+  font-size: 40px;
+  line-height: 1.28;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.auth__lead {
+  position: relative;
+  margin-top: 18px;
+  font-size: 14.5px;
+  line-height: 1.8;
+  color: rgba(255, 255, 255, 0.92);
+  max-width: 420px;
 }
 
-.user-info {
-  padding: 20px;
-  
-  .info-item {
-    display: flex;
-    align-items: center;
-    margin-bottom: 15px;
-    padding: 10px;
-    border-radius: 4px;
-    background-color: #f5f7fa;
-    
-    .info-label {
-      width: 80px;
-      color: #909399;
-      font-size: 14px;
-    }
-    
-    .info-value {
-      color: #303133;
-      font-size: 14px;
-      flex: 1;
-    }
-  }
+.auth__features {
+  position: relative;
+  list-style: none;
+  margin-top: 44px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-width: 440px;
+}
+.auth__features li {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+}
+.feature-icon {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 17px;
+}
+.auth__features strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.auth__features p {
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.84);
+  margin-top: 2px;
+}
+.auth__foot {
+  position: relative;
+  margin-top: auto;
+  padding-top: 40px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.88);
+  letter-spacing: 0.02em;
 }
 
-.el-form {
-  width: 400px;
-  padding: 20px;
-  background-color: white;
-  border-radius: 4px;
-  box-shadow: 0 2px 12px 0 rgba(0, 0, 0, 0.1);
+/* 右侧登录区 */
+.auth__main {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 40px 28px;
+  background: var(--bg-surface);
+}
+.auth-card {
+  width: 100%;
+  max-width: 380px;
+}
+.auth-card__title {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+.auth-card__sub {
+  margin-top: 8px;
+  font-size: 13.5px;
+  color: var(--text-secondary);
+}
+.auth-form {
+  margin-top: 30px;
+}
+.auth-form :deep(.el-input__wrapper) {
+  height: 44px;
+  border-radius: var(--radius-md);
+  box-shadow: 0 0 0 1px var(--border-base) inset;
+}
+.auth-form :deep(.el-form-item) {
+  margin-bottom: 16px;
+}
+.auth-submit {
+  width: 100%;
+  height: 44px;
+  margin-top: 6px;
+  border-radius: var(--radius-md);
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  background: var(--brand-gradient);
+  border: none;
+  box-shadow: 0 8px 20px rgba(99, 102, 241, 0.32);
+}
+.auth-submit:hover {
+  filter: brightness(1.05);
+}
+.auth-alt {
+  margin-top: 22px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.auth-copyright {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 26px;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--text-tertiary);
 }
 
-.dialog-footer {
+/* ==================== 个人中心 ==================== */
+.profile-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 18px;
+}
+@media (max-width: 1080px) {
+  .profile-grid { grid-template-columns: 1fr; }
+}
+
+.profile-card {
+  overflow: hidden;
+}
+.profile-card__hero {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 24px 24px 20px;
+  background: linear-gradient(135deg, var(--brand-50), #faf5ff);
+  border-bottom: 1px solid var(--border-light);
+  flex-wrap: wrap;
+}
+.profile-avatar {
+  background: var(--brand-gradient);
+  color: #fff;
+  font-size: 24px;
+  font-weight: 600;
+}
+.profile-identity h3 {
+  font-size: 17px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+.profile-identity p {
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.profile-card__hero .el-tag {
+  margin-left: auto;
+}
+.profile-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--border-light);
+}
+.meta-item {
+  background: var(--bg-surface);
+  padding: 16px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.meta-label {
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+.meta-value {
+  font-size: 13.5px;
+  color: var(--text-primary);
+  word-break: break-all;
+}
+.profile-actions {
   display: flex;
   justify-content: flex-end;
+  padding: 12px 20px;
+}
+
+.profile-tips {
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
   gap: 10px;
 }
-</style> 
+.profile-tips h4 {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.profile-tips ul {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.profile-tips li {
+  position: relative;
+  padding-left: 14px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+.profile-tips li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--brand-500);
+}
+.profile-tips__role {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  flex-wrap: wrap;
+}
+@media (max-width: 920px) {
+  .auth__aside { display: none; }
+}
+</style>

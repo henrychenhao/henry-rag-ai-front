@@ -7,8 +7,10 @@ export {}
 
 declare module 'vue' {
   export interface GlobalComponents {
+    AppTopbar: typeof import('./components/AppTopbar.vue')['default']
     BasicAside: typeof import('./components/BasicAside.vue')['default']
     MDView: typeof import('./components/MDView.vue')['default']
+    PageHeader: typeof import('./components/PageHeader.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
   }

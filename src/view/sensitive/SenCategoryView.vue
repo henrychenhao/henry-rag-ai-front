@@ -1,47 +1,78 @@
 <template>
-  <div class="category-manage">
-    <el-card class="box-card">
-      <div class="table-header">
-        <div class="header-left">
-          <el-button type="primary" @click="handleAdd">新增分类</el-button>
-          <el-button 
-            type="danger" 
-            :disabled="!selectedRows.length"
-            @click="handleBatchDelete"
-          >
-            批量删除
-          </el-button>
+  <div class="page">
+    <PageHeader
+      eyebrow="内容安全"
+      icon="Grid"
+      title="敏感词分类"
+      description="为敏感词划分归类，便于按类别配置拦截策略与统计命中情况。"
+    >
+      <template #actions>
+        <el-button type="danger" plain :disabled="!selectedRows.length" @click="handleBatchDelete">
+          <el-icon><Delete /></el-icon>批量删除
+        </el-button>
+        <el-button type="primary" @click="handleAdd">
+          <el-icon><Plus /></el-icon>新增分类
+        </el-button>
+      </template>
+    </PageHeader>
+
+    <section class="card">
+      <div class="card__head">
+        <div>
+          <p class="card__title">
+            <el-icon :size="15"><Grid /></el-icon>分类列表
+            <span class="count-pill">{{ total }}</span>
+          </p>
+          <p class="card__subtitle">分类用于组织敏感词，删除分类不会删除词条</p>
         </div>
+        <span class="text-tertiary" v-if="selectedRows.length">已选 {{ selectedRows.length }} 项</span>
       </div>
-      
-      <div class="table-container">
-        <el-table 
+
+      <div class="table-wrap">
+        <el-table
           v-loading="isLoading"
-          element-loading-text="加载中..."
-          element-loading-background="rgba(255, 255, 255, 0.8)"
-          :data="categoryList" 
-          style="width: 100%" 
-          border
-          height="calc(95vh - 180px)"
+          :data="categoryList"
+          row-key="id"
           @selection-change="handleSelectionChange"
         >
-          <el-table-column type="selection" width="55" />
-          <el-table-column prop="categoryName" label="分类名称" width="180"/>
-          <el-table-column prop="status" label="状态" width="100">
-            <template #default="scope">
-              <el-tag :type="scope.row.status === '1' ? 'success' : 'danger'">
-                {{ scope.row.status === '1' ? '启用' : '禁用' }}
+          <el-table-column type="selection" width="46" />
+          <el-table-column label="分类名称" min-width="220">
+            <template #default="{ row }">
+              <div class="cat-cell">
+                <span class="cat-cell__icon"><el-icon><Folder /></el-icon></span>
+                <span class="cat-cell__name">{{ row.categoryName }}</span>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="状态" width="110">
+            <template #default="{ row }">
+              <el-tag :type="row.status === '1' ? 'success' : 'danger'" effect="light">
+                {{ row.status === '1' ? '启用' : '禁用' }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column prop="createdTime" label="创建时间" width="180"/>
-          <el-table-column prop="updateTime" label="更新时间" width="180"/>
-          <el-table-column label="操作" width="200" fixed="right">
-            <template #default="scope">
-              <el-button type="primary" size="small" @click="handleEdit(scope.row)">编辑</el-button>
-              <el-button type="danger" size="small" @click="handleDelete(scope.row)">删除</el-button>
+          <el-table-column label="创建时间" width="190">
+            <template #default="{ row }">
+              <span class="text-muted">{{ row.createdTime || '—' }}</span>
             </template>
           </el-table-column>
+          <el-table-column label="更新时间" width="190">
+            <template #default="{ row }">
+              <span class="text-muted">{{ row.updateTime || '—' }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="120" fixed="right">
+            <template #default="{ row }">
+              <el-button link type="primary" @click="handleEdit(row)">编辑</el-button>
+              <el-button link type="danger" @click="handleDelete(row)">删除</el-button>
+            </template>
+          </el-table-column>
+          <template #empty>
+            <div class="empty-state">
+              <div class="empty-state__icon"><el-icon><Grid /></el-icon></div>
+              <p>还没有分类，先创建一个分类来组织敏感词</p>
+            </div>
+          </template>
         </el-table>
       </div>
 
@@ -51,34 +82,24 @@
           v-model:page-size="pageSize"
           :page-sizes="[10, 20, 30, 40]"
           :total="total"
+          background
           layout="total, sizes, prev, pager, next, jumper"
           @size-change="handleSizeChange"
           @current-change="handleCurrentChange"
         />
       </div>
-    </el-card>
+    </section>
 
     <!-- 分类信息对话框 -->
-    <el-dialog
-      v-model="dialogVisible"
-      :title="dialogTitle"
-      width="500px"
-    >
-      <el-form
-        ref="categoryFormRef"
-        :model="categoryForm"
-        :rules="categoryRules"
-        label-width="100px"
-      >
+    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="480px" :close-on-click-modal="false">
+      <el-form ref="categoryFormRef" :model="categoryForm" :rules="categoryRules" label-width="88px">
         <el-form-item label="分类名称" prop="categoryName">
-          <el-input v-model="categoryForm.categoryName" />
+          <el-input v-model="categoryForm.categoryName" placeholder="2 到 20 个字符" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <span class="dialog-footer">
-          <el-button @click="dialogVisible = false">取消</el-button>
-          <el-button type="primary" @click="submitForm">确定</el-button>
-        </span>
+        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="submitForm">确定</el-button>
       </template>
     </el-dialog>
   </div>
@@ -88,14 +109,15 @@
 import { ref, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
-import { 
-  addCategoryApi, 
-  queryCategoryPageApi, 
+import {
+  addCategoryApi,
+  queryCategoryPageApi,
   updateCategoryApi,
   batchDeleteCategoryApi,
   type CategoryInfo,
-  type CategoryUpdateDto 
+  type CategoryUpdateDto
 } from '@/api/SensitiveApi'
+import PageHeader from '@/components/PageHeader.vue'
 
 const categoryList = ref<CategoryInfo[]>([])
 const currentPage = ref(1)
@@ -110,11 +132,8 @@ const categoryFormRef = ref<FormInstance>()
 const isEdit = ref(false)
 const currentId = ref<number | null>(null)
 
-const categoryForm = ref({
-  categoryName: ''
-})
+const categoryForm = ref({ categoryName: '' })
 
-// 表单验证规则
 const categoryRules: FormRules = {
   categoryName: [
     { required: true, message: '请输入分类名称', trigger: 'blur' },
@@ -122,7 +141,6 @@ const categoryRules: FormRules = {
   ]
 }
 
-// 加载分类列表
 const loadCategoryData = async () => {
   isLoading.value = true
   try {
@@ -130,7 +148,6 @@ const loadCategoryData = async () => {
       page: currentPage.value,
       size: pageSize.value
     })
-    
     if (response.code === 0) {
       const data = response.data
       categoryList.value = data.records
@@ -146,140 +163,117 @@ const loadCategoryData = async () => {
   }
 }
 
-// 处理页码改变
 const handleCurrentChange = (val: number) => {
   currentPage.value = val
   loadCategoryData()
 }
 
-// 处理每页条数改变
 const handleSizeChange = (val: number) => {
   pageSize.value = val
   currentPage.value = 1
   loadCategoryData()
 }
 
-// 处理表格选择
 const handleSelectionChange = (rows: CategoryInfo[]) => {
   selectedRows.value = rows
 }
 
-// 新增分类
 const handleAdd = () => {
   isEdit.value = false
   dialogTitle.value = '新增分类'
   currentId.value = null
-  categoryForm.value = {
-    categoryName: ''
-  }
+  categoryForm.value = { categoryName: '' }
   dialogVisible.value = true
 }
 
-// 编辑分类
 const handleEdit = (row: CategoryInfo) => {
   isEdit.value = true
   dialogTitle.value = '编辑分类'
   currentId.value = row.id
-  categoryForm.value = {
-    categoryName: row.categoryName
-  }
+  categoryForm.value = { categoryName: row.categoryName }
   dialogVisible.value = true
 }
 
-// 删除分类
 const handleDelete = (row: CategoryInfo) => {
-  ElMessageBox.confirm(
-    `确定要删除分类 ${row.categoryName} 吗？`,
-    '警告',
-    {
-      confirmButtonText: '确定',
-      cancelButtonText: '取消',
-      type: 'warning',
-    }
-  ).then(async () => {
-    try {
-      const response = await batchDeleteCategoryApi([row.id])
-      if (response.code === 0) {
-        ElMessage.success('删除成功')
-        loadCategoryData()
-      } else {
-        ElMessage.error(response.message || '删除失败')
-      }
-    } catch (error) {
-      console.error('Error:', error)
-      ElMessage.error('删除失败')
-    }
-  }).catch(() => {
-    ElMessage.info('已取消删除')
+  ElMessageBox.confirm(`确定要删除分类 ${row.categoryName} 吗？`, '删除分类', {
+    confirmButtonText: '删除',
+    cancelButtonText: '取消',
+    type: 'warning',
+    confirmButtonClass: 'el-button--danger',
   })
+    .then(async () => {
+      try {
+        const response = await batchDeleteCategoryApi([row.id])
+        if (response.code === 0) {
+          ElMessage.success('删除成功')
+          loadCategoryData()
+        } else {
+          ElMessage.error(response.message || '删除失败')
+        }
+      } catch (error) {
+        console.error('Error:', error)
+        ElMessage.error('删除失败')
+      }
+    })
+    .catch(() => {})
 }
 
-// 批量删除
 const handleBatchDelete = () => {
   if (!selectedRows.value.length) {
     ElMessage.warning('请选择要删除的分类')
     return
   }
-
-  const categoryNames = selectedRows.value.map(row => row.categoryName).join('、')
-  ElMessageBox.confirm(
-    `确定要删除以下分类吗？\n${categoryNames}`,
-    '警告',
-    {
-      confirmButtonText: '确定',
-      cancelButtonText: '取消',
-      type: 'warning',
-    }
-  ).then(async () => {
-    try {
-      const ids = selectedRows.value.map(row => row.id)
-      const response = await batchDeleteCategoryApi(ids)
-      if (response.code === 0) {
-        ElMessage.success('批量删除成功')
-        loadCategoryData()
-      } else {
-        ElMessage.error(response.message || '批量删除失败')
-      }
-    } catch (error) {
-      console.error('Error:', error)
-      ElMessage.error('批量删除失败')
-    }
-  }).catch(() => {
-    ElMessage.info('已取消批量删除')
+  const categoryNames = selectedRows.value.map((row) => row.categoryName).join('、')
+  ElMessageBox.confirm(`确定要删除以下分类吗？\n${categoryNames}`, '批量删除', {
+    confirmButtonText: '删除',
+    cancelButtonText: '取消',
+    type: 'warning',
+    confirmButtonClass: 'el-button--danger',
   })
-}
-
-// 提交表单
-const submitForm = async () => {
-  if (!categoryFormRef.value) return
-  
-  await categoryFormRef.value.validate(async (valid: boolean) => {
-    if (valid) {
+    .then(async () => {
       try {
-        let response
-        if (isEdit.value && currentId.value) {
-          // 更新分类
-          const updateData: CategoryUpdateDto = {
-            id: currentId.value,
-            categoryName: categoryForm.value.categoryName
-          }
-          response = await updateCategoryApi(updateData)
-        } else {
-          // 新增分类
-          response = await addCategoryApi(categoryForm.value)
-        }
-
+        const ids = selectedRows.value.map((row) => row.id)
+        const response = await batchDeleteCategoryApi(ids)
         if (response.code === 0) {
-          ElMessage.success(isEdit.value ? '更新分类成功' : '添加分类成功')
-          dialogVisible.value = false
+          ElMessage.success('批量删除成功')
           loadCategoryData()
         } else {
-          ElMessage.error(response.message || (isEdit.value ? '更新失败' : '添加失败'))
+          ElMessage.error(response.message || '批量删除失败')
         }
       } catch (error) {
         console.error('Error:', error)
-        ElMessage.error(isEdit.value ? '更新失败' : '添加失败')
+        ElMessage.error('批量删除失败')
       }
+    })
+    .catch(() => {})
+}
+
+const submitForm = async () => {
+  if (!categoryFormRef.value) return
+  await categoryFormRef.value.validate(async (valid: boolean) => {
+    if (!valid) return
+    try {
+      let response
+      if (isEdit.value && currentId.value) {
+        const updateData: CategoryUpdateDto = {
+          id: currentId.value,
+          categoryName: categoryForm.value.categoryName
+        }
+        response = await updateCategoryApi(updateData)
+      } else {
+        response = await addCategoryApi(categoryForm.value)
+      }
+
+      if (response.code === 0) {
+        ElMessage.success(isEdit.value ? '更新分类成功' : '添加分类成功')
+        dialogVisible.value = false
+        loadCategoryData()
+      } else {
+        ElMessage.error(response.message || (isEdit.value ? '更新失败' : '添加失败'))
+      }
+    } catch (error) {
+      console.error('Error:', error)
+      ElMessage.error(isEdit.value ? '更新失败' : '添加失败')
     }
   })
 }
@@ -289,43 +283,39 @@ onMounted(() => {
 })
 </script>
 
-<style scoped lang="less">
-.category-manage {
-  height: 95vh;
-  padding: 20px;
-  box-sizing: border-box;
-  
-  .box-card {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    
-    :deep(.el-card__body) {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      padding: 20px;
-    }
-  }
-
-  .table-header {
-    margin-bottom: 20px;
-    
-    .header-left {
-      display: flex;
-      gap: 10px;
-    }
-  }
-
-  .table-container {
-    flex: 1;
-    overflow: hidden;
-  }
-
-  .pagination {
-    margin-top: 20px;
-    display: flex;
-    justify-content: flex-end;
-  }
+<style scoped>
+.count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 10px;
+  background: var(--brand-50);
+  color: var(--brand-700);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.cat-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cat-cell__icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--brand-50);
+  border: 1px solid var(--brand-100);
+  color: var(--brand-600);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+}
+.cat-cell__name {
+  font-weight: 500;
+  color: var(--text-primary);
 }
 </style>

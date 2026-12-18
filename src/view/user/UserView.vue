@@ -1,78 +1,135 @@
 <template>
-  <div class="user-manage">
-    <el-card class="box-card">
-      <div class="table-header">
-        <el-button type="primary" @click="handleAdd">新增用户</el-button>
+  <div class="page">
+    <PageHeader
+      eyebrow="组织管理"
+      icon="UserFilled"
+      title="用户管理"
+      description="维护账号、联系方式与启用状态。新增用户会直接开通知识库问答权限。"
+    >
+      <template #actions>
+        <el-button @click="loadStoreFileData">
+          <el-icon><Refresh /></el-icon>刷新
+        </el-button>
+        <el-button type="primary" @click="handleAdd">
+          <el-icon><Plus /></el-icon>新增用户
+        </el-button>
+      </template>
+    </PageHeader>
+
+    <section class="card">
+      <div class="card__head">
+        <div>
+          <p class="card__title">
+            <el-icon :size="15"><User /></el-icon>成员列表
+            <span class="count-pill">{{ total }}</span>
+          </p>
+          <p class="card__subtitle">共 {{ total }} 位成员，支持按姓名检索</p>
+        </div>
+        <div class="toolbar__right">
+          <el-input
+            v-model="searchName"
+            placeholder="按姓名搜索"
+            clearable
+            class="search-input"
+            @keyup.enter="handleSearch"
+            @clear="handleSearch"
+          >
+            <template #prefix><el-icon><Search /></el-icon></template>
+          </el-input>
+          <el-button type="primary" plain @click="handleSearch">搜索</el-button>
+        </div>
       </div>
-      
-      <div class="table-container">
-        <el-table 
+
+      <div class="table-wrap">
+        <el-table
           v-loading="isLoading"
-          element-loading-text="加载中..."
-          element-loading-background="rgba(255, 255, 255, 0.8)"
-          :data="userList" 
-          style="width: 100%" 
-          border
-          height="calc(95vh - 180px)"
+          :data="userList"
+          row-key="id"
         >
-          <el-table-column prop="name" label="姓名" width="120"/>
-          <el-table-column prop="userName" label="用户名" width="120"/>
-          <el-table-column prop="phone" label="手机号" width="130"/>
-          <el-table-column prop="sex" label="性别" width="90"/>
-          <el-table-column prop="idNumber" label="身份证号" width="190" />
-          <el-table-column prop="status" label="状态" width="130">
-            <template #default="scope">
-              <el-tag :type="scope.row.status === 1 ? 'success' : 'danger'">
-                {{ scope.row.status === 1 ? '启用' : '禁用' }}
+          <el-table-column label="姓名" min-width="150">
+            <template #default="{ row }">
+              <div class="user-cell">
+                <span class="user-cell__avatar">{{ (row.name || row.userName || 'U').charAt(0) }}</span>
+                <span class="user-cell__name">{{ row.name || '—' }}</span>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="用户名" min-width="130">
+            <template #default="{ row }">
+              <span class="text-muted">@{{ row.userName }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="手机号" width="140">
+            <template #default="{ row }">
+              <span class="text-mono">{{ row.phone || '—' }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="sex" label="性别" width="80" />
+          <el-table-column label="身份证号" width="200">
+            <template #default="{ row }">
+              <span class="text-mono text-muted">{{ row.idNumber || '—' }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="状态" width="100">
+            <template #default="{ row }">
+              <el-tag :type="row.status === 1 ? 'success' : 'danger'" effect="light">
+                {{ row.status === 1 ? '启用' : '禁用' }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column prop="createTime" label="创建时间" width="120"/>
-          <el-table-column label="操作" width="250" fixed="right">
-            <template #default="scope">
-              <el-button type="primary" size="small" @click="handleEdit(scope.row)">编辑</el-button>
-              <el-button type="danger" size="small" @click="handleDelete(scope.row)">删除</el-button>
+          <el-table-column label="创建时间" width="170">
+            <template #default="{ row }">
+              <span class="text-muted">{{ row.createTime || '—' }}</span>
             </template>
           </el-table-column>
+          <el-table-column label="操作" width="120" fixed="right">
+            <template #default="{ row }">
+              <el-button link type="primary" @click="handleEdit(row)">编辑</el-button>
+              <el-button link type="danger" @click="handleDelete(row)">删除</el-button>
+            </template>
+          </el-table-column>
+          <template #empty>
+            <div class="empty-state">
+              <div class="empty-state__icon"><el-icon><User /></el-icon></div>
+              <p>没有匹配的成员，换个关键字试试</p>
+            </div>
+          </template>
         </el-table>
       </div>
 
       <div class="pagination">
         <el-pagination
-          v-model:current-page="currentPage"
-          v-model:page-size="pageSize"
+          v-model:current-page="queryFileDto.page"
+          v-model:page-size="queryFileDto.pageSize"
           :page-sizes="[10, 20, 30, 40]"
           :total="total"
+          background
           layout="total, sizes, prev, pager, next, jumper"
           @size-change="handleSizeChange"
           @current-change="handleCurrentChange"
         />
       </div>
-    </el-card>
+    </section>
 
     <!-- 用户信息对话框 -->
-    <el-dialog
-      v-model="dialogVisible"
-      :title="dialogTitle"
-      width="500px"
-    >
+    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="520px" :close-on-click-modal="false">
       <el-form
         ref="userFormRef"
         :model="userForm"
         :rules="isEdit ? editRules : userRules"
-        label-width="100px"
+        label-width="88px"
       >
         <el-form-item label="姓名" prop="name">
-          <el-input v-model="userForm.name" />
+          <el-input v-model="userForm.name" placeholder="请输入姓名" />
         </el-form-item>
         <el-form-item label="用户名" prop="userName">
-          <el-input v-model="userForm.userName" />
+          <el-input v-model="userForm.userName" placeholder="用于登录的账号" />
         </el-form-item>
         <el-form-item label="密码" prop="password" v-if="!isEdit">
-          <el-input v-model="userForm.password" type="password" />
+          <el-input v-model="userForm.password" type="password" show-password placeholder="至少 5 位" />
         </el-form-item>
         <el-form-item label="手机号" prop="phone">
-          <el-input v-model="userForm.phone" />
+          <el-input v-model="userForm.phone" placeholder="11 位手机号" />
         </el-form-item>
         <el-form-item label="性别" prop="sex">
           <el-radio-group v-model="userForm.sex">
@@ -81,14 +138,12 @@
           </el-radio-group>
         </el-form-item>
         <el-form-item label="身份证号" prop="idNumber">
-          <el-input v-model="userForm.idNumber" />
+          <el-input v-model="userForm.idNumber" placeholder="请输入身份证号" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <span class="dialog-footer">
-          <el-button @click="dialogVisible = false">取消</el-button>
-          <el-button type="primary" @click="submitForm">确定</el-button>
-        </span>
+        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="submitForm">确定</el-button>
       </template>
     </el-dialog>
   </div>
@@ -100,6 +155,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { queryFileApi, registerUserApi, updateUserApi } from '@/api/UserApi'
 import { QueryFileDto } from "@/api/dto.ts"
 import type { FormInstance, FormRules } from 'element-plus'
+import PageHeader from '@/components/PageHeader.vue'
 
 interface UserInfo {
   id: number
@@ -115,34 +171,24 @@ interface UserInfo {
   createUser: string | null
   updateUser: string | null
 }
-const queryFileDto = ref<QueryFileDto>({
-  page: 1,
-  pageSize: 10,
-  fileName: "",
-});
+
+const queryFileDto = ref<QueryFileDto>({ page: 1, pageSize: 10, fileName: "" })
+const searchName = ref('')
 const userList = ref<UserInfo[]>([])
-const currentPage = ref(1)
-const pageSize = ref(10)
 const total = ref(0)
-const isLoading = ref(false);
+const isLoading = ref(false)
 
 const dialogVisible = ref(false)
 const dialogTitle = ref('新增用户')
 const userFormRef = ref<FormInstance>()
 
 const userForm = ref({
-  name: '',
-  userName: '',
-  password: '',
-  phone: '',
-  sex: '男',
-  idNumber: ''
+  name: '', userName: '', password: '', phone: '', sex: '男', idNumber: ''
 })
 
 const isEdit = ref(false)
 const currentUserId = ref<number | null>(null)
 
-// 表单验证规则
 const userRules: FormRules = {
   name: [{ required: true, message: '请输入姓名', trigger: 'blur' }],
   userName: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
@@ -158,7 +204,6 @@ const userRules: FormRules = {
   ]
 }
 
-// 编辑模式的表单验证规则（不需要密码验证）
 const editRules: FormRules = {
   name: [{ required: true, message: '请输入姓名', trigger: 'blur' }],
   userName: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
@@ -173,64 +218,53 @@ const editRules: FormRules = {
   ]
 }
 
-// 获取用户列表
 const loadStoreFileData = () => {
-  isLoading.value = true;
-  const params = { ...queryFileDto.value, page: queryFileDto.value.page - 1 }
+  isLoading.value = true
+  const params = {
+    page: queryFileDto.value.page,
+    pageSize: queryFileDto.value.pageSize,
+    fileName: undefined,
+    name: searchName.value,
+  }
   queryFileApi(params)
-      .then((res) => {
-        if (res.code == 0) {
-          const data = res.data;
-          total.value = data.total;
-          userList.value = data.records;
-        } else {
-          ElMessage({
-            type: "error",
-            message: res.message,
-          });
-        }
-      })
-      .catch((err) => {
-        ElMessage({
-          type: "error",
-          message: err,
-        });
-      })
-      .finally(() => {
-        isLoading.value = false;
-      });
-};
+    .then((res) => {
+      if (res.code == 0) {
+        total.value = res.data.total
+        userList.value = res.data.records
+      } else {
+        ElMessage({ type: "error", message: res.message })
+      }
+    })
+    .catch((err) => {
+      ElMessage({ type: "error", message: err })
+    })
+    .finally(() => {
+      isLoading.value = false
+    })
+}
 
-// 处理页码改变
-const handleCurrentChange = (val: number) => {
-  currentPage.value = val
+const handleSearch = () => {
+  queryFileDto.value.page = 1
   loadStoreFileData()
 }
 
-// 处理每页条数改变
-const handleSizeChange = (val: number) => {
-  pageSize.value = val
-  currentPage.value = 1
+const handleCurrentChange = () => {
   loadStoreFileData()
 }
 
-// 新增用户
+const handleSizeChange = () => {
+  queryFileDto.value.page = 1
+  loadStoreFileData()
+}
+
 const handleAdd = () => {
   isEdit.value = false
   dialogTitle.value = '新增用户'
   currentUserId.value = null
-  userForm.value = {
-    name: '',
-    userName: '',
-    password: '',
-    phone: '',
-    sex: '男',
-    idNumber: ''
-  }
+  userForm.value = { name: '', userName: '', password: '', phone: '', sex: '男', idNumber: '' }
   dialogVisible.value = true
 }
 
-// 编辑用户
 const handleEdit = (row: UserInfo) => {
   isEdit.value = true
   dialogTitle.value = '编辑用户'
@@ -238,7 +272,7 @@ const handleEdit = (row: UserInfo) => {
   userForm.value = {
     name: row.name,
     userName: row.userName,
-    password: '', // 编辑时不需要密码
+    password: '',
     phone: row.phone,
     sex: row.sex,
     idNumber: row.idNumber
@@ -246,58 +280,48 @@ const handleEdit = (row: UserInfo) => {
   dialogVisible.value = true
 }
 
-// 删除用户
 const handleDelete = (row: UserInfo) => {
-  ElMessageBox.confirm(
-    `确定要删除用户 ${row.name} 吗？`,
-    '警告',
-    {
-      confirmButtonText: '确定',
-      cancelButtonText: '取消',
-      type: 'warning',
-    }
-  ).then(() => {
-    // TODO: 实现删除用户功能
-    ElMessage.info('删除用户功能待实现')
-  }).catch(() => {
-    ElMessage.info('已取消删除')
+  ElMessageBox.confirm(`确定要删除用户 ${row.name} 吗？`, '删除用户', {
+    confirmButtonText: '确定',
+    cancelButtonText: '取消',
+    type: 'warning',
+    confirmButtonClass: 'el-button--danger',
   })
+    .then(() => {
+      ElMessage.info('删除用户接口尚未开放')
+    })
+    .catch(() => {})
 }
 
-// 提交表单
 const submitForm = async () => {
   if (!userFormRef.value) return
-  
   await userFormRef.value.validate(async (valid) => {
-    if (valid) {
-      try {
-        let response
-        if (isEdit.value && currentUserId.value) {
-          // 编辑用户
-          response = await updateUserApi({
-            id: currentUserId.value,
-            name: userForm.value.name,
-            userName: userForm.value.userName,
-            phone: userForm.value.phone,
-            sex: userForm.value.sex,
-            idNumber: userForm.value.idNumber
-          })
-        } else {
-          // 新增用户
-          response = await registerUserApi(userForm.value)
-        }
-
-        if (response.code === 0) {
-          ElMessage.success(isEdit.value ? '编辑用户成功' : '添加用户成功')
-          dialogVisible.value = false
-          loadStoreFileData() // 刷新用户列表
-        } else {
-          ElMessage.error(response.message || '操作失败')
-        }
-      } catch (error) {
-        console.error('Error:', error)
-        ElMessage.error('操作失败')
+    if (!valid) return
+    try {
+      let response
+      if (isEdit.value && currentUserId.value) {
+        response = await updateUserApi({
+          id: currentUserId.value,
+          name: userForm.value.name,
+          userName: userForm.value.userName,
+          phone: userForm.value.phone,
+          sex: userForm.value.sex,
+          idNumber: userForm.value.idNumber
+        })
+      } else {
+        response = await registerUserApi(userForm.value)
       }
+
+      if (response.code === 0) {
+        ElMessage.success(isEdit.value ? '编辑用户成功' : '添加用户成功')
+        dialogVisible.value = false
+        loadStoreFileData()
+      } else {
+        ElMessage.error(response.message || '操作失败')
+      }
+    } catch (error) {
+      console.error('Error:', error)
+      ElMessage.error('操作失败')
     }
   })
 }
@@ -307,38 +331,43 @@ onMounted(() => {
 })
 </script>
 
-<style scoped lang="less">
-.user-manage {
-  height: 95vh;
-  padding: 20px;
-  box-sizing: border-box;
-  
-  .box-card {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    
-    :deep(.el-card__body) {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      padding: 20px;
-    }
-  }
-
-  .table-header {
-    margin-bottom: 20px;
-  }
-
-  .table-container {
-    flex: 1;
-    overflow: hidden;
-  }
-
-  .pagination {
-    margin-top: 20px;
-    display: flex;
-    justify-content: flex-end;
-  }
+<style scoped>
+.count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 10px;
+  background: var(--brand-50);
+  color: var(--brand-700);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.search-input {
+  width: 200px;
+}
+.user-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.user-cell__avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--brand-50);
+  color: var(--brand-700);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--brand-100);
+}
+.user-cell__name {
+  font-weight: 500;
+  color: var(--text-primary);
 }
 </style>
