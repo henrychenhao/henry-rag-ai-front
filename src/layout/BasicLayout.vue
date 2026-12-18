@@ -22,10 +22,14 @@
 import { useRoute } from "vue-router";
 import BasicAside from "@/components/BasicAside.vue";
 import AppTopbar from "@/components/AppTopbar.vue";
+import { useHasToken } from "@/store/auth";
 
 const route = useRoute();
-// 仅未登录时登录页全屏独立；已登录访问 /login 渲染为个人中心，套工作台外壳
-const isAuthPage = computed(() => route.name === "login" && !localStorage.getItem("token"));
+// 仅未登录时登录页全屏独立；已登录访问 /login 渲染为个人中心，套工作台外壳。
+// token 必须经响应式信号读取：localStorage 非响应式，登录成功/退出若发生在
+// 同一路由上（route.name 不变），直读 localStorage 的 computed 不会重算，布局会卡死
+const hasToken = useHasToken();
+const isAuthPage = computed(() => route.name === "login" && !hasToken.value);
 
 const collapsed = ref(localStorage.getItem("aside-collapsed") === "1");
 watch(collapsed, (v) => localStorage.setItem("aside-collapsed", v ? "1" : "0"));

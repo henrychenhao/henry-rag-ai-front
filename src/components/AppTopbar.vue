@@ -43,6 +43,7 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from "vue-router";
 import { ElMessageBox } from "element-plus";
+import { clearAuth } from "@/store/auth";
 
 defineProps<{ collapsed?: boolean }>();
 const emit = defineEmits(["toggle"]);
@@ -66,9 +67,7 @@ const handleCommand = async (command: string) => {
         cancelButtonText: "取消",
         type: "warning",
       });
-      localStorage.removeItem("token");
-      localStorage.removeItem("userRole");
-      localStorage.removeItem("userId");
+      clearAuth();
       router.push("/login");
     } catch {
       /* 用户取消 */

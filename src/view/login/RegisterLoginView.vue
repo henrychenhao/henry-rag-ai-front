@@ -233,6 +233,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
+import { setAuth, clearAuth } from '@/store/auth'
 import { ElMessage, ElMessageBox, FormInstance, FormRules } from 'element-plus'
 import router from '@/router'
 import { BASE_URL } from '@/http/config'
@@ -304,9 +305,7 @@ const handleLogout = async () => {
     await ElMessageBox.confirm('确定要退出登录吗？', '退出登录', {
       confirmButtonText: '退出', cancelButtonText: '取消', type: 'warning'
     })
-    localStorage.removeItem('token')
-    localStorage.removeItem('userRole')
-    localStorage.removeItem('userId')
+    clearAuth()
     isLoggedIn.value = false
     userInfo.value = {
       id: 0, name: '', userName: '', password: '', phone: '', sex: '', idNumber: '',
@@ -329,12 +328,11 @@ const handleLogin = async () => {
     )
     const data = await response.json()
     if (data.code === 0) {
-      localStorage.setItem('token', data.data.token)
-      localStorage.setItem('userRole', data.data.userName)
-      localStorage.setItem('userId', data.data.id)
+      setAuth(data.data.token, data.data.userName, data.data.id)
       ElMessage({ message: '登录成功', type: 'success' })
       await fetchUserInfo()
-      router.push('/login')
+      // 登录后进入工作台首页；个人中心从顶栏头像下拉进入
+      router.push('/ragChat')
     } else {
       ElMessage({ message: data.message, type: 'error' })
     }

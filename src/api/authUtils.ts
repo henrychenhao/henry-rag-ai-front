@@ -1,5 +1,6 @@
 import router from "@/router";
 import { ElMessage } from "element-plus";
+import { clearAuth } from "@/store/auth";
 
 /**
  * 处理认证错误
@@ -12,11 +13,10 @@ export const handleAuthError = () => {
     type: 'warning',
     duration: 3000
   });
-  
-  // 清除本地存储的认证信息
-  localStorage.removeItem("token");
-  localStorage.removeItem("userRole");
-  
+
+  // 清除本地存储的认证信息（响应式信号驱动 BasicLayout 布局切换回全屏登录页）
+  clearAuth();
+
   // 跳转到登录页面
   router.push({ name: "login" });
 };
