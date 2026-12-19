@@ -328,11 +328,21 @@ const handleLogin = async () => {
     )
     const data = await response.json()
     if (data.code === 0) {
-      setAuth(data.data.token, data.data.userName, data.data.id)
+      // 顺序至关重要，禁止调换：
+      // ① 先落 localStorage（路由守卫放行；此时 route.name 仍是 login，
+      //    BasicLayout 依据路由条件继续渲染全屏登录页，无布局切换）
+      localStorage.setItem('token', data.data.token)
+      localStorage.setItem('userRole', data.data.userName)
+      localStorage.setItem('userId', data.data.id)
       ElMessage({ message: '登录成功', type: 'success' })
+      // ② 路由先切换：route.name 变化驱动 BasicLayout 切到工作台外壳，
+      //    RouterView 首次渲染的就是 RagChatView（唯一一次入场动画，无中断）。
+      //    若先置响应式信号、再等网络后跳路由，外壳会先在旧路由上渲染登录组件，
+      //    其 enter 动画被路由切换打断，out-in 过渡死锁导致内容区空白
+      await router.push('/ragChat')
+      // ③ 补响应式信号（幂等：isAuthPage 由 route.name 条件维持 false）
+      setAuth(data.data.token, data.data.userName, data.data.id)
       await fetchUserInfo()
-      // 登录后进入工作台首页；个人中心从顶栏头像下拉进入
-      router.push('/ragChat')
     } else {
       ElMessage({ message: data.message, type: 'error' })
     }
