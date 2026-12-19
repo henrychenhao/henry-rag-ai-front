@@ -79,6 +79,13 @@
             <div class="msg__body">
               <div class="msg__meta">
                 <span>{{ message.role === 'user' ? '你' : 'AI 助手' }}</span>
+                <span
+                  v-if="message.role === 'assistant' && message.meta"
+                  class="route-badge"
+                  :class="`route-badge--${message.meta.mode}`"
+                >
+                  {{ message.meta.modeLabel }}
+                </span>
                 <button class="msg__copy" type="button" title="复制回答" @click="copyMessage(message.content)">
                   <el-icon :size="13"><DocumentCopy /></el-icon>
                 </button>
@@ -91,6 +98,41 @@
               ></div>
               <div v-else class="msg__bubble msg__bubble--thinking">
                 <span></span><span></span><span></span>
+              </div>
+              <div v-if="message.role === 'assistant' && message.meta" class="route-info">
+                <div class="route-info__line">
+                  <span class="route-info__reason">{{ message.meta.reason }}</span>
+                  <button
+                    v-if="message.meta.sql"
+                    class="route-info__toggle"
+                    type="button"
+                    @click="toggleSql(index)"
+                  >
+                    {{ expandedSql === index ? '收起 SQL' : '查看 SQL' }}
+                  </button>
+                </div>
+                <div class="route-info__chips">
+                  <span v-if="message.meta.scopeFiles && message.meta.scopeFiles.length" class="route-chip">
+                    范围：{{ message.meta.scopeFiles.join('、') }}
+                  </span>
+                  <span v-if="message.meta.retrievedCount != null" class="route-chip">
+                    召回 {{ message.meta.retrievedCount }} 个分片
+                  </span>
+                  <span v-if="message.meta.chunkCount != null" class="route-chip">
+                    覆盖 {{ message.meta.chunkCount }} 个分片 · {{ message.meta.batchCount }} 批{{ message.meta.truncated ? '（已截断）' : '' }}
+                  </span>
+                  <span v-if="message.meta.rowCount != null" class="route-chip">
+                    SQL 命中 {{ message.meta.rowCount }} 行
+                  </span>
+                  <span v-if="message.meta.tables && message.meta.tables.length" class="route-chip">
+                    表：{{ message.meta.tables.join('、') }}
+                  </span>
+                  <span v-if="message.meta.sources && message.meta.sources.length" class="route-chip">
+                    来源：{{ message.meta.sources.join('、') }}
+                  </span>
+                </div>
+                <pre v-if="expandedSql === index && message.meta.sql" class="route-info__sql">{{ message.meta.sql }}</pre>
+                <p v-if="message.meta.fallbackNote" class="route-info__fallback">{{ message.meta.fallbackNote }}</p>
               </div>
             </div>
           </div>
@@ -202,7 +244,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { marked } from 'marked'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ChatApi, type ChatMessage } from '@/api/ChatApi'
+import { ChatApi, type ChatMessage, type RagRouteMeta } from '@/api/ChatApi'
 import { getStreamChat } from '@/api/StreamApi'
 import { queryFileApi } from '@/api/KnowHubApi'
 import {
@@ -223,13 +265,18 @@ const knowledgeFiles = ref<StoreFile[]>([])
 const selectedFiles = ref<string[]>([])
 const fileKeyword = ref('')
 const sideKeyword = ref('')
+/** 当前展开 SQL 的消息下标 */
+const expandedSql = ref<number | null>(null)
+const toggleSql = (index: number) => {
+  expandedSql.value = expandedSql.value === index ? null : index
+}
 
 const userInitial = (localStorage.getItem('userRole') || 'U').charAt(0).toUpperCase()
 
 const suggestions = [
-  '帮我总结知识库里的核心内容',
-  '这些文档中关于技术架构的要点是什么？',
-  '列出与 RAG 检索流程相关的关键步骤',
+  '一年级一班有多少人？',
+  '总结企业办公室规章制度的主要内容',
+  '公司考勤制度是怎么规定的？',
 ]
 
 /** 加载知识库文件列表 */
@@ -321,6 +368,7 @@ const switchSession = async (sessionId: number) => {
   if (isLoading.value) return
   activeSessionId.value = sessionId
   messages.value = []
+  expandedSql.value = null
   try {
     const res: any = await listMessagesApi(sessionId)
     if (res.code === 0) {
@@ -340,6 +388,7 @@ const startNewChat = () => {
   if (isLoading.value) return
   activeSessionId.value = null
   messages.value = []
+  expandedSql.value = null
 }
 
 /** 删除会话 */
@@ -412,25 +461,44 @@ const sendMessage = async (url: string) => {
     }
   }, 45000)
 
-  const onChunk = (value: any) => {
-    reactiveMessage.content += value.data
+  const clearWatchdog = () => {
     if (watchdog) {
       clearTimeout(watchdog)
       watchdog = null
+    }
+  }
+  const onMessage = (value: any) => {
+    // 任意事件（包括 meta）都说明服务端已开始响应，取消超时看门狗
+    clearWatchdog()
+    if (value.event === 'meta') {
+      try {
+        reactiveMessage.meta = JSON.parse(value.data) as RagRouteMeta
+      } catch (e) {
+        console.warn('解析路由信息失败:', e)
+      }
+      scrollToBottom()
+      return
+    }
+    if (value.event === 'done') return
+    if (value.data) {
+      reactiveMessage.content += value.data
     }
     scrollToBottom()
   }
   const onError = (error: any) => {
+    clearWatchdog()
     console.error('Error:', error)
-    reactiveMessage.content = '抱歉，发生了错误，请稍后重试。'
+    // 保留已生成的部分回答，避免把已展示内容整段覆盖掉
+    if (!reactiveMessage.content) {
+      reactiveMessage.content = '抱歉，发生了错误，请稍后重试。'
+    } else {
+      reactiveMessage.content += '\n\n（回答生成中断，请稍后重试）'
+    }
     isLoading.value = false
     reactiveMessage.isTyping = false
   }
   const onClose = () => {
-    if (watchdog) {
-      clearTimeout(watchdog)
-      watchdog = null
-    }
+    clearWatchdog()
     isLoading.value = false
     reactiveMessage.isTyping = false
     // 刷新会话列表（标题、活跃时间排序可能变化）
@@ -438,9 +506,9 @@ const sendMessage = async (url: string) => {
   }
 
   if (fileSources.length > 0) {
-    getStreamChat(currentInput, url, onChunk, onError, onClose, fileSources, sessionId ?? undefined)
+    getStreamChat(currentInput, url, onMessage, onError, onClose, fileSources, sessionId ?? undefined)
   } else {
-    getStreamChat(currentInput, url, onChunk, onError, onClose, undefined, sessionId ?? undefined)
+    getStreamChat(currentInput, url, onMessage, onError, onClose, undefined, sessionId ?? undefined)
   }
 }
 
@@ -865,6 +933,108 @@ onMounted(() => {
 }
 .msg--user .msg__bubble :deep(a) {
   color: #fff;
+}
+
+/* ---------------- 路由与模式信息 ---------------- */
+.route-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  border: 1px solid transparent;
+}
+.route-badge--vector {
+  background: #f1f5f9;
+  border-color: #e2e8f0;
+  color: #475569;
+}
+.route-badge--scoped_vector {
+  background: var(--brand-50);
+  border-color: var(--brand-100);
+  color: var(--brand-700);
+}
+.route-badge--structured_sql {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #047857;
+}
+.route-badge--map_reduce {
+  background: #fff7ed;
+  border-color: #fed7aa;
+  color: #c2410c;
+}
+.route-info {
+  margin-top: 6px;
+  max-width: 100%;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--text-tertiary);
+}
+.route-info__line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.route-info__reason {
+  flex: 1;
+  min-width: 0;
+  text-wrap: pretty;
+}
+.route-info__toggle {
+  flex-shrink: 0;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-family: inherit;
+  font-size: 11.5px;
+  color: var(--brand-600);
+  cursor: pointer;
+}
+.route-info__toggle:hover {
+  text-decoration: underline;
+}
+.route-info__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 5px;
+}
+.route-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  color: var(--text-tertiary);
+  font-size: 10.8px;
+  line-height: 1.7;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.route-info__sql {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #0f172a;
+  color: #e2e8f0;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-all;
+  overflow-x: auto;
+}
+.route-info__fallback {
+  margin: 5px 0 0;
+  color: #c2410c;
 }
 
 /* ---------------- 输入区 ---------------- */

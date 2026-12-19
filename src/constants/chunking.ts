@@ -31,7 +31,6 @@ export const STRATEGY_DEFS: ChunkStrategyDef[] = [
   {
     key: "RECURSIVE",
     label: "智能递归",
-    tag: "推荐",
     description: "按段落 → 换行 → 句子 → 标点逐级回退切分，相邻片段带重叠上下文，适合大多数中文文档。",
     icon: "MagicStick",
     chunkSize: 600,
@@ -111,6 +110,9 @@ export const STRATEGY_DEFS: ChunkStrategyDef[] = [
 ];
 
 export const DEFAULT_STRATEGY_KEY: ChunkStrategyKey = "RECURSIVE";
+
+/** 提交给后端的智能推荐标记：由后端按文档内容评估最优策略 */
+export const AUTO_STRATEGY = "AUTO";
 
 export const getStrategyDef = (key?: string | null): ChunkStrategyDef | undefined =>
   STRATEGY_DEFS.find((item) => item.key === key);

@@ -7,9 +7,10 @@ import service from "@/http";
 import handleAuthError from "@/api/authUtils";
 
 export interface ChunkOptionsPayload {
-  strategy: ChunkStrategyKey;
-  chunkSize: number;
-  chunkOverlap: number;
+  /** 传 "AUTO" 表示由后端智能推荐最优策略与参数 */
+  strategy: ChunkStrategyKey | "AUTO";
+  chunkSize?: number;
+  chunkOverlap?: number;
 }
 
 type Res = any;
@@ -62,8 +63,12 @@ export const uploadFileApi = async (filesList: File[], options?: ChunkOptionsPay
   });
   if (options) {
     formData.append("strategy", options.strategy);
-    formData.append("chunkSize", String(options.chunkSize));
-    formData.append("chunkOverlap", String(options.chunkOverlap));
+    if (options.chunkSize !== undefined) {
+      formData.append("chunkSize", String(options.chunkSize));
+    }
+    if (options.chunkOverlap !== undefined) {
+      formData.append("chunkOverlap", String(options.chunkOverlap));
+    }
   }
 
   return fileService.post(KnowApi.UploadFile, formData);

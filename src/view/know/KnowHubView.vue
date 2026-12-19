@@ -46,7 +46,21 @@
           <div class="config-block">
             <div class="config-block__head">
               <span class="config-block__title">分片策略</span>
-              <span class="config-block__hint">点击切换，预览实时刷新</span>
+              <button
+                type="button"
+                class="auto-toggle"
+                :class="{ 'is-on': autoMode }"
+                :disabled="isUploading"
+                :title="
+                  autoMode
+                    ? '已开启：按文档内容自动匹配最优策略，点击切回手动配置'
+                    : '按文档内容自动评估并匹配最优策略与参数'
+                "
+                @click="toggleAuto"
+              >
+                <el-icon :size="12"><MagicStick /></el-icon>
+                {{ autoMode ? "智能推荐中" : "智能推荐" }}
+              </button>
             </div>
 
             <div class="strategy-grid">
@@ -64,12 +78,48 @@
                     <el-icon :size="13"><component :is="opt.icon" /></el-icon>
                   </span>
                   <span class="strategy-card__label">{{ opt.label }}</span>
-                  <span v-if="opt.tag" class="strategy-card__tag" :class="{ 'is-recommend': opt.tag === '推荐' }">
-                    {{ opt.tag }}
+                  <span
+                    v-if="recommendation && recommendation.strategy === opt.key"
+                    class="strategy-card__tag is-recommend"
+                  >
+                    {{ autoMode ? "为你推荐" : "推荐" }}
                   </span>
+                  <span v-else-if="opt.tag" class="strategy-card__tag">{{ opt.tag }}</span>
                 </span>
                 <span class="strategy-card__desc">{{ opt.description }}</span>
               </button>
+            </div>
+
+            <div v-if="recommendation" class="reco-bar" :class="{ 'is-auto': autoMode }">
+              <div class="reco-bar__head">
+                <span class="reco-bar__badge">
+                  <el-icon :size="12"><MagicStick /></el-icon>{{ autoMode ? "智能推荐" : "推荐参考" }}
+                </span>
+                <span class="reco-bar__title">
+                  {{ recommendation.strategyLabel }} · {{ recommendation.chunkSize }} {{ recommendation.sizeUnit }}
+                </span>
+                <span class="reco-bar__score">匹配度 {{ recommendation.score }}</span>
+                <button type="button" class="reco-bar__more" @click="showScores = !showScores">
+                  {{ showScores ? "收起对比" : "对比全部策略" }}
+                </button>
+              </div>
+              <p class="reco-bar__reason">{{ recommendation.reason }}</p>
+              <ul class="reco-bar__points">
+                <li v-for="point in recommendation.highlights" :key="point">{{ point }}</li>
+              </ul>
+              <div v-if="showScores" class="reco-scores">
+                <div
+                  v-for="(c, idx) in recommendation.candidates"
+                  :key="c.strategy"
+                  class="reco-score-row"
+                  :class="{ 'is-best': c.recommended }"
+                >
+                  <span class="reco-score-row__name">{{ idx + 1 }}. {{ c.strategyLabel }}</span>
+                  <span class="reco-score-row__bar"><i :style="{ width: Math.max(6, c.score) + '%' }"></i></span>
+                  <span class="reco-score-row__val">{{ c.score }} 分</span>
+                  <span class="reco-score-row__note">{{ c.chunkCount }} 片 · {{ c.note }}</span>
+                </div>
+              </div>
             </div>
 
             <p class="strategy-note">
@@ -194,9 +244,14 @@
               </div>
 
               <div class="preview-meta">
-                <span class="preview-badge">
-                  {{ previewData.strategyLabel }} · {{ previewData.chunkSize }} {{ previewData.sizeUnit }}
-                  <template v-if="previewData.chunkOverlap > 0"> · 重叠 {{ previewData.chunkOverlap }} 字符</template>
+                <span class="preview-meta__left">
+                  <span v-if="previewData.auto" class="preview-badge is-auto">
+                    <el-icon :size="11"><MagicStick /></el-icon>智能匹配
+                  </span>
+                  <span class="preview-badge">
+                    {{ previewData.strategyLabel }} · {{ previewData.chunkSize }} {{ previewData.sizeUnit }}
+                    <template v-if="previewData.chunkOverlap > 0"> · 重叠 {{ previewData.chunkOverlap }} 字符</template>
+                  </span>
                 </span>
                 <span v-if="previewData.truncated" class="preview-truncated">
                   共 {{ previewData.chunkCount }} 片，仅展示前 {{ previewData.returnedCount }} 片
@@ -343,12 +398,20 @@
 
 <script setup lang="ts">
 import { type UploadUserFile, ElMessage, ElMessageBox } from "element-plus";
-import { uploadFileApi, queryFileApi, deleteFileApi, downloadFileApi, previewChunksApi } from "@/api/KnowHubApi";
-import type { StoreFile, ChunkPreview } from "@/api/data";
+import {
+  uploadFileApi,
+  queryFileApi,
+  deleteFileApi,
+  downloadFileApi,
+  previewChunksApi,
+  type ChunkOptionsPayload,
+} from "@/api/KnowHubApi";
+import type { StoreFile, ChunkPreview, ChunkRecommendation } from "@/api/data";
 import type { QueryFileDto } from "@/api/dto";
 import {
   STRATEGY_DEFS,
   DEFAULT_STRATEGY_KEY,
+  AUTO_STRATEGY,
   getStrategyDef,
   strategyLabel,
   type ChunkStrategyKey,
@@ -367,11 +430,31 @@ const selectedFiles = ref<any[]>([]);
 const fileList = ref<UploadUserFile[]>([]);
 
 // ---------------- 分片策略与参数 ----------------
+const autoMode = ref(true);
+const recommendation = ref<ChunkRecommendation | null>(null);
+const showScores = ref(false);
+let suppressPreview = false;
+
 const strategyKey = ref<ChunkStrategyKey>(DEFAULT_STRATEGY_KEY);
 const activeDef = computed(() => getStrategyDef(strategyKey.value) || STRATEGY_DEFS[0]);
 const chunkSize = ref(activeDef.value.chunkSize);
 const chunkOverlap = ref(activeDef.value.overlap);
 const maxOverlap = computed(() => Math.max(0, Math.floor((chunkSize.value || activeDef.value.minSize) / 2)));
+
+// 把推荐策略与参数回填到左侧表单（不触发额外的预览请求）
+const applyRecommendation = (rec: ChunkRecommendation) => {
+  const nextKey = rec.strategy as ChunkStrategyKey;
+  if (strategyKey.value === nextKey && chunkSize.value === rec.chunkSize && chunkOverlap.value === rec.chunkOverlap) {
+    return;
+  }
+  suppressPreview = true;
+  strategyKey.value = nextKey;
+  chunkSize.value = rec.chunkSize;
+  chunkOverlap.value = rec.chunkOverlap;
+  nextTick(() => {
+    suppressPreview = false;
+  });
+};
 
 // ---------------- 实时预览 ----------------
 const previewUid = ref<number>();
@@ -388,12 +471,19 @@ const previewTarget = computed<UploadUserFile | undefined>(() => {
 const extraFileCount = computed(() => Math.max(0, (fileList.value?.length || 0) - 1));
 
 const selectStrategy = (key: ChunkStrategyKey) => {
-  if (strategyKey.value === key || isUploading.value) return;
+  if (isUploading.value) return;
   const def = getStrategyDef(key);
   if (!def) return;
+  autoMode.value = false;
+  if (strategyKey.value === key) return;
   strategyKey.value = key;
   chunkSize.value = def.chunkSize;
   chunkOverlap.value = def.overlap;
+};
+
+const toggleAuto = () => {
+  if (isUploading.value) return;
+  autoMode.value = !autoMode.value;
 };
 
 // 分片长度变小时，确保重叠不超过上限
@@ -402,6 +492,12 @@ watch(chunkSize, (val) => {
   if (chunkOverlap.value > limit) {
     chunkOverlap.value = limit;
   }
+});
+
+// 手动调整参数即视为退出智能推荐，改由使用人自己掌控
+watch([chunkSize, chunkOverlap], () => {
+  if (suppressPreview) return;
+  if (autoMode.value) autoMode.value = false;
 });
 
 const runPreview = async (seq: number) => {
@@ -417,17 +513,29 @@ const runPreview = async (seq: number) => {
   const def = activeDef.value;
   const form = new FormData();
   form.append("file", file);
-  form.append("strategy", strategyKey.value);
-  form.append("chunkSize", String(chunkSize.value || def.chunkSize));
-  form.append("chunkOverlap", String(def.supportOverlap ? chunkOverlap.value || 0 : 0));
+  if (autoMode.value) {
+    // 智能推荐：由后端按文档内容评估最优策略与参数
+    form.append("strategy", AUTO_STRATEGY);
+  } else {
+    form.append("strategy", strategyKey.value);
+    form.append("chunkSize", String(chunkSize.value || def.chunkSize));
+    form.append("chunkOverlap", String(def.supportOverlap ? chunkOverlap.value || 0 : 0));
+  }
 
   try {
     const res = await previewChunksApi(form);
     if (seq !== previewSeq) return;
     const body = res.data;
     if (body.code === 0) {
-      previewData.value = body.data as ChunkPreview;
+      const data = body.data as ChunkPreview;
+      previewData.value = data;
       previewError.value = "";
+      if (data.recommendation) {
+        recommendation.value = data.recommendation;
+        if (autoMode.value) {
+          applyRecommendation(data.recommendation);
+        }
+      }
     } else {
       previewData.value = null;
       previewError.value = body.message || "分片预览失败";
@@ -476,13 +584,16 @@ watch(
       previewData.value = null;
       previewError.value = "";
       previewLoading.value = false;
+      recommendation.value = null;
+      showScores.value = false;
       return;
     }
     schedulePreview(120);
   }
 );
 
-watch([strategyKey, chunkSize, chunkOverlap, previewUid], () => {
+watch([strategyKey, chunkSize, chunkOverlap, autoMode, previewUid], () => {
+  if (suppressPreview) return;
   if (previewTarget.value?.raw) {
     schedulePreview(350);
   }
@@ -546,11 +657,13 @@ const uploadFile = () => {
   }
 
   const def = activeDef.value;
-  const options = {
-    strategy: strategyKey.value,
-    chunkSize: chunkSize.value || def.chunkSize,
-    chunkOverlap: def.supportOverlap ? chunkOverlap.value || 0 : 0,
-  };
+  const options: ChunkOptionsPayload = autoMode.value
+    ? { strategy: AUTO_STRATEGY }
+    : {
+        strategy: strategyKey.value,
+        chunkSize: chunkSize.value || def.chunkSize,
+        chunkOverlap: def.supportOverlap ? chunkOverlap.value || 0 : 0,
+      };
 
   isUploading.value = true;
   uploadFileApi(files, options)
@@ -778,6 +891,35 @@ onBeforeUnmount(() => {
   font-size: 11.5px;
   color: var(--text-tertiary);
 }
+.auto-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--border-base);
+  border-radius: var(--radius-full);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 550;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.auto-toggle:hover:not(:disabled) {
+  border-color: var(--brand-500);
+  color: var(--brand-600);
+}
+.auto-toggle.is-on {
+  border-color: var(--brand-500);
+  background: var(--brand-50);
+  color: var(--brand-700);
+}
+.auto-toggle:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
 
 .strategy-grid {
   display: grid;
@@ -857,6 +999,146 @@ onBeforeUnmount(() => {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+.reco-bar {
+  margin-top: 10px;
+  padding: 9px 10px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+}
+.reco-bar.is-auto {
+  border-color: var(--brand-100);
+  background: linear-gradient(180deg, var(--brand-50) 0%, var(--bg-surface) 100%);
+}
+.reco-bar__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.reco-bar__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--brand-600);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.reco-bar__title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.reco-bar__score {
+  font-size: 11px;
+  color: var(--brand-700);
+  background: var(--brand-100);
+  padding: 2px 6px;
+  border-radius: 4px;
+  line-height: 1.3;
+}
+.reco-bar__more {
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-family: inherit;
+  font-size: 11.5px;
+  color: var(--brand-600);
+  cursor: pointer;
+}
+.reco-bar__more:hover {
+  text-decoration: underline;
+}
+.reco-bar__reason {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+.reco-bar__points {
+  margin: 5px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.reco-bar__points li {
+  position: relative;
+  padding-left: 10px;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--text-tertiary);
+}
+.reco-bar__points li::before {
+  content: "";
+  position: absolute;
+  left: 1px;
+  top: 7px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--brand-500);
+}
+.reco-scores {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-base);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.reco-score-row {
+  display: grid;
+  grid-template-columns: 86px minmax(0, 1fr) 44px;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 2px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+.reco-score-row__name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.reco-score-row__bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bg-hover);
+  overflow: hidden;
+}
+.reco-score-row__bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--text-tertiary);
+  transition: width 0.2s ease;
+}
+.reco-score-row.is-best .reco-score-row__name {
+  color: var(--brand-700);
+  font-weight: 600;
+}
+.reco-score-row.is-best .reco-score-row__bar i {
+  background: var(--brand-600);
+}
+.reco-score-row__val {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.reco-score-row__note {
+  grid-column: 1 / -1;
+  padding-left: 86px;
+  font-size: 10.5px;
+  color: var(--text-tertiary);
+  line-height: 1.4;
 }
 
 .strategy-note {
@@ -1029,9 +1311,16 @@ onBeforeUnmount(() => {
   margin: 10px 0 8px;
   flex-wrap: wrap;
 }
+.preview-meta__left {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 .preview-badge {
   display: inline-flex;
   align-items: center;
+  gap: 3px;
   height: 22px;
   padding: 0 8px;
   border-radius: var(--radius-full);
@@ -1040,6 +1329,11 @@ onBeforeUnmount(() => {
   color: var(--brand-700);
   font-size: 11.5px;
   font-weight: 550;
+}
+.preview-badge.is-auto {
+  background: var(--brand-600);
+  border-color: var(--brand-600);
+  color: #fff;
 }
 .preview-truncated {
   font-size: 11.5px;

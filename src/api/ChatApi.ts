@@ -6,11 +6,30 @@ export const ChatApi = {
   RagChat: "/ai/rag",
 };
 
+/** 后端随 SSE meta 事件下发的路由与执行信息（对应 RagMeta） */
+export interface RagRouteMeta {
+  mode: string;
+  modeLabel: string;
+  reason?: string;
+  scopeSource?: 'selected' | 'auto' | 'all' | string;
+  scopeFiles?: string[];
+  sources?: string[];
+  retrievedCount?: number;
+  sql?: string;
+  rowCount?: number;
+  tables?: string[];
+  chunkCount?: number;
+  batchCount?: number;
+  truncated?: boolean;
+  fallbackNote?: string;
+}
+
 // 聊天消息接口
 export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   isTyping?: boolean;
+  meta?: RagRouteMeta;
 }
 
 // 发送消息接口 (传统fetch方式)
