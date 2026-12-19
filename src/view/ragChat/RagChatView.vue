@@ -128,9 +128,6 @@
                   <span v-if="message.meta.tables && message.meta.tables.length" class="route-chip">
                     表：{{ message.meta.tables.join('、') }}
                   </span>
-                  <span v-if="message.meta.sources && message.meta.sources.length" class="route-chip">
-                    来源：{{ message.meta.sources.join('、') }}
-                  </span>
                 </div>
                 <div v-if="message.meta.tools && message.meta.tools.length" class="route-tools">
                   <div v-for="(tool, tIdx) in message.meta.tools" :key="tIdx" class="route-tool">
@@ -163,38 +160,66 @@
                 class="refs-panel"
               >
                 <div class="refs-panel__head">
-                  <span class="refs-panel__title">来源溯源</span>
-                  <span class="refs-panel__hint">点击正文 [n] 或片段可展开原文</span>
+                  <span class="refs-panel__title">引用来源</span>
+                  <span class="refs-panel__summary">{{ refsSummary(message) }}</span>
+                  <button
+                    v-if="hasUncitedRefs(message)"
+                    class="refs-panel__more"
+                    type="button"
+                    @click="toggleAllRefs(index)"
+                  >
+                    {{ showAllRefs[index] ? '仅看已引用' : `全部召回（${message.meta.references.length}）` }}
+                  </button>
                 </div>
                 <div
-                  v-for="ref in message.meta.references"
-                  :key="ref.index"
-                  class="ref-card"
-                  :class="{
-                    'is-open': isRefOpen(index, ref.index),
-                    'is-active': activeRef === refKey(index, ref.index),
-                  }"
-                  :data-msg="index"
-                  :data-ref="ref.index"
-                  @click="toggleRef(index, ref.index)"
+                  v-for="group in visibleRefGroups(message, index)"
+                  :key="group.key"
+                  class="ref-group"
+                  :class="{ 'is-open': isGroupOpen(index, group) }"
                 >
-                  <div class="ref-card__head">
-                    <span class="ref-card__no">[{{ ref.index }}]</span>
-                    <span class="ref-card__file" :title="ref.fileName">{{ ref.fileName || '未知来源' }}</span>
-                    <span v-if="ref.type === 'structured'" class="ref-card__tag ref-card__tag--structured">
-                      结构化表
+                  <div class="ref-group__head" @click="toggleGroup(index, group)">
+                    <span class="ref-group__icon">{{ fileExt(group.fileName) }}</span>
+                    <span class="ref-group__file" :title="group.fileName">{{ group.fileName }}</span>
+                    <span class="ref-group__count">
+                      {{ group.citedRefs.length ? `引用 ${groupShownRefs(group, index).length} 处` : `参考 ${groupShownRefs(group, index).length} 段` }}
                     </span>
-                    <span v-else-if="ref.chunkIndex != null" class="ref-card__tag">
-                      第 {{ ref.chunkIndex + 1 }} 片
+                    <span class="ref-group__nos">
+                      <sup v-for="ref in groupShownRefs(group, index)" :key="ref.index">[{{ ref.index }}]</sup>
                     </span>
-                    <span v-if="ref.score != null" class="ref-card__score">相似度 {{ formatScore(ref.score) }}</span>
-                    <span class="ref-card__toggle">{{ isRefOpen(index, ref.index) ? '收起' : '展开' }}</span>
+                    <span class="ref-group__toggle">{{ isGroupOpen(index, group) ? '收起' : '展开原文' }}</span>
                   </div>
-                  <p v-if="!isRefOpen(index, ref.index)" class="ref-card__snippet">{{ ref.snippet }}</p>
-                  <pre v-else class="ref-card__content">{{ ref.content || ref.snippet }}</pre>
-                  <div v-if="ref.type === 'structured'" class="ref-card__meta">
-                    <span>表：{{ ref.table }}</span>
-                    <span v-if="ref.rowCount != null"> · 命中 {{ ref.rowCount }} 行</span>
+                  <p v-if="!isGroupOpen(index, group)" class="ref-group__snippet">
+                    {{ groupShownRefs(group, index)[0]?.snippet || '（无原文片段）' }}
+                  </p>
+                  <div v-else class="ref-group__body">
+                    <div
+                      v-for="ref in groupShownRefs(group, index)"
+                      :key="ref.index"
+                      class="ref-card"
+                      :class="{
+                        'is-active': activeRef === refKey(index, ref.index),
+                        'is-uncited': !isRefCited(message, ref.index),
+                      }"
+                      :data-msg="index"
+                      :data-ref="ref.index"
+                    >
+                      <div class="ref-card__head">
+                        <span class="ref-card__no">[{{ ref.index }}]</span>
+                        <span v-if="ref.type === 'structured'" class="ref-card__tag ref-card__tag--structured">
+                          结构化表
+                        </span>
+                        <span v-else-if="ref.chunkIndex != null" class="ref-card__tag">
+                          第 {{ ref.chunkIndex + 1 }} 片
+                        </span>
+                        <span v-if="ref.score != null" class="ref-card__score">相似度 {{ formatScore(ref.score) }}</span>
+                        <span v-if="!isRefCited(message, ref.index)" class="ref-card__uncited">未被正文引用</span>
+                      </div>
+                      <pre class="ref-card__content">{{ ref.content || ref.snippet }}</pre>
+                      <div v-if="ref.type === 'structured'" class="ref-card__meta">
+                        <span>表：{{ ref.table }}</span>
+                        <span v-if="ref.rowCount != null"> · 命中 {{ ref.rowCount }} 行</span>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -308,7 +333,7 @@
 import { ref, computed, onMounted, nextTick } from 'vue'
 import { marked } from 'marked'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ChatApi, type ChatMessage, type RagRouteMeta } from '@/api/ChatApi'
+import { ChatApi, type ChatMessage, type RagRouteMeta, type SourceReference } from '@/api/ChatApi'
 import { getStreamChat } from '@/api/StreamApi'
 import { queryFileApi } from '@/api/KnowHubApi'
 import {
@@ -335,17 +360,97 @@ const toggleSql = (index: number) => {
   expandedSql.value = expandedSql.value === index ? null : index
 }
 
-/** 来源溯源片段：展开状态与点击高亮 */
-const expandedRefs = ref<Record<string, boolean>>({})
+/** 引用来源：按文档聚合，默认只展示正文真正引用过的片段，避免把召回噪声全部铺开 */
+interface RefGroup {
+  key: string
+  fileName: string
+  refs: SourceReference[]
+  citedRefs: SourceReference[]
+}
+/** 是否展开「全部召回」（未在正文标注的片段） */
+const showAllRefs = ref<Record<number, boolean>>({})
+/** 文档分组展开状态 */
+const expandedGroups = ref<Record<string, boolean>>({})
 const activeRef = ref<string | null>(null)
 let activeRefTimer: ReturnType<typeof setTimeout> | null = null
 const refKey = (msgIdx: number, refIdx: number) => `${msgIdx}-${refIdx}`
-const isRefOpen = (msgIdx: number, refIdx: number) => Boolean(expandedRefs.value[refKey(msgIdx, refIdx)])
-const toggleRef = (msgIdx: number, refIdx: number) => {
-  const key = refKey(msgIdx, refIdx)
-  expandedRefs.value[key] = !expandedRefs.value[key]
-}
 const formatScore = (score: number) => (score <= 1 ? score.toFixed(2) : score.toFixed(1))
+
+/** 提取正文中真实出现的 [n] 引用编号（兼容历史消息与正在流式输出的内容） */
+const CITE_PATTERN = /\[(\d{1,2})\](?!\()/g
+const citedSetOf = (content?: string) => {
+  const set = new Set<number>()
+  if (!content) return set
+  CITE_PATTERN.lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = CITE_PATTERN.exec(content)) !== null) {
+    set.add(Number(match[1]))
+  }
+  return set
+}
+
+const refGroupKeyOf = (msgIdx: number, group: RefGroup) => `${msgIdx}-${group.key}`
+const isGroupOpen = (msgIdx: number, group: RefGroup) => Boolean(expandedGroups.value[refGroupKeyOf(msgIdx, group)])
+const toggleGroup = (msgIdx: number, group: RefGroup) => {
+  const key = refGroupKeyOf(msgIdx, group)
+  expandedGroups.value[key] = !expandedGroups.value[key]
+}
+/** 按文件名把引用分片聚合；引用过的分组排前面 */
+const allRefGroups = (message: ChatMessage): RefGroup[] => {
+  const refs = message.role === 'assistant' ? message.meta?.references || [] : []
+  const cited = citedSetOf(message.content)
+  const map = new Map<string, RefGroup>()
+  for (const ref of refs) {
+    if (!ref || ref.index == null) continue
+    const fileName = ref.fileName || '未知来源'
+    let group = map.get(fileName)
+    if (!group) {
+      group = { key: fileName, fileName, refs: [], citedRefs: [] }
+      map.set(fileName, group)
+    }
+    group.refs.push(ref)
+    if (cited.has(ref.index)) group.citedRefs.push(ref)
+  }
+  const groups = Array.from(map.values())
+  const firstNo = (list: SourceReference[]) => list.reduce((min, r) => Math.min(min, r.index), Number.MAX_SAFE_INTEGER)
+  groups.sort((a, b) => {
+    const aCited = a.citedRefs.length > 0
+    const bCited = b.citedRefs.length > 0
+    if (aCited !== bCited) return aCited ? -1 : 1
+    return (aCited ? firstNo(a.citedRefs) : firstNo(a.refs)) - (bCited ? firstNo(b.citedRefs) : firstNo(b.refs))
+  })
+  return groups
+}
+/** 当前分组实际展示的片段：默认只含被正文引用的片段，开启「全部召回」后展示该文档所有检索片段 */
+const groupShownRefs = (group: RefGroup, msgIdx: number): SourceReference[] => {
+  if (showAllRefs.value[msgIdx]) return group.refs
+  return group.citedRefs.length ? group.citedRefs : group.refs
+}
+/** 默认只展示有正文引用的文档分组；模型没标 [n] 时退化为展示前 3 篇参考文档 */
+const visibleRefGroups = (message: ChatMessage, msgIdx: number): RefGroup[] => {
+  const groups = allRefGroups(message)
+  if (showAllRefs.value[msgIdx]) return groups
+  const citedGroups = groups.filter((g) => g.citedRefs.length > 0)
+  return citedGroups.length ? citedGroups : groups.slice(0, 3)
+}
+const isRefCited = (message: ChatMessage, refIdx: number) => citedSetOf(message.content).has(refIdx)
+const refsSummary = (message: ChatMessage) => {
+  const refs = message.meta?.references || []
+  const cited = citedSetOf(message.content)
+  const citedRefs = refs.filter((r) => cited.has(r.index))
+  if (!citedRefs.length) return `参考 ${refs.length} 个片段`
+  const docs = new Set(citedRefs.map((r) => r.fileName || '未知来源')).size
+  return `正文引用 ${citedRefs.length} 个片段 · ${docs} 篇文档`
+}
+const hasUncitedRefs = (message: ChatMessage) => {
+  const refs = message.meta?.references || []
+  const cited = citedSetOf(message.content)
+  const citedCount = refs.filter((r) => cited.has(r.index)).length
+  return citedCount > 0 && refs.length > citedCount
+}
+const toggleAllRefs = (msgIdx: number) => {
+  showAllRefs.value[msgIdx] = !showAllRefs.value[msgIdx]
+}
 
 const userInitial = (localStorage.getItem('userRole') || 'U').charAt(0).toUpperCase()
 
@@ -446,7 +551,8 @@ const switchSession = async (sessionId: number) => {
   activeSessionId.value = sessionId
   messages.value = []
   expandedSql.value = null
-  expandedRefs.value = {}
+  showAllRefs.value = {}
+  expandedGroups.value = {}
   activeRef.value = null
   try {
     const res: any = await listMessagesApi(sessionId)
@@ -479,7 +585,8 @@ const startNewChat = () => {
   activeSessionId.value = null
   messages.value = []
   expandedSql.value = null
-  expandedRefs.value = {}
+  showAllRefs.value = {}
+  expandedGroups.value = {}
   activeRef.value = null
 }
 
@@ -659,8 +766,16 @@ const handleBubbleClick = (event: MouseEvent, messageIndex: number) => {
   const refNo = Number(cite.getAttribute('data-cite'))
   if (!refNo) return
   event.preventDefault()
+  // 点击 [n] 时先展开所属文档分组（若该分组默认被折叠），再滚动定位到具体片段并高亮
+  const message = messages.value[messageIndex]
+  if (message?.meta?.references) {
+    const ref = message.meta.references.find((r) => r.index === refNo)
+    if (ref) {
+      const group = allRefGroups(message).find((g) => g.key === (ref.fileName || '未知来源'))
+      if (group) expandedGroups.value[refGroupKeyOf(messageIndex, group)] = true
+    }
+  }
   const key = refKey(messageIndex, refNo)
-  expandedRefs.value[key] = true
   activeRef.value = key
   if (activeRefTimer) clearTimeout(activeRefTimer)
   activeRefTimer = setTimeout(() => {
@@ -1217,45 +1332,63 @@ onMounted(() => {
   color: var(--text-secondary);
   letter-spacing: 0.01em;
 }
-.refs-panel__hint {
+.refs-panel__summary {
   font-size: 10.5px;
   color: var(--text-tertiary);
 }
-.ref-card {
-  padding: 7px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--border-light);
-  background: var(--bg-subtle);
+.refs-panel__more {
+  margin-left: auto;
+  flex-shrink: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-size: 10.5px;
+  color: var(--brand-600);
   cursor: pointer;
-  transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
 }
-.ref-card:hover {
-  border-color: var(--brand-200);
+.refs-panel__more:hover {
+  color: var(--brand-700);
+  text-decoration: underline;
+}
+.ref-group {
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.ref-group.is-open {
   background: var(--bg-surface);
-}
-.ref-card.is-open {
-  background: var(--bg-surface);
   border-color: var(--brand-200);
 }
-.ref-card.is-active {
-  border-color: var(--brand-500);
-  box-shadow: 0 0 0 3px var(--brand-50);
-}
-.ref-card__head {
+.ref-group__head {
   display: flex;
   align-items: center;
   gap: 6px;
+  padding: 6px 10px;
   min-width: 0;
   font-size: 11.5px;
   line-height: 1.5;
+  cursor: pointer;
 }
-.ref-card__no {
+.ref-group__head:hover {
+  background: var(--bg-surface);
+}
+.ref-group__icon {
   flex-shrink: 0;
-  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--brand-50);
   color: var(--brand-700);
-  font-variant-numeric: tabular-nums;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
 }
-.ref-card__file {
+.ref-group__file {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -1263,6 +1396,82 @@ onMounted(() => {
   white-space: nowrap;
   color: var(--text-regular);
   font-weight: 550;
+}
+.ref-group__count {
+  flex-shrink: 0;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--brand-50);
+  border: 1px solid var(--brand-100);
+  color: var(--brand-700);
+  font-size: 10px;
+  line-height: 1.6;
+}
+.ref-group__nos {
+  display: inline-flex;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.ref-group__nos sup {
+  font-size: 9.5px;
+  font-weight: 650;
+  color: var(--brand-600);
+  font-variant-numeric: tabular-nums;
+}
+.ref-group__toggle {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 10.5px;
+  color: var(--brand-600);
+}
+.ref-group__snippet {
+  margin: 0;
+  padding: 0 10px 7px;
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.ref-group__body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 8px 8px;
+}
+.ref-card {
+  padding: 7px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border-light);
+  background: var(--bg-subtle);
+  transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+.ref-card.is-uncited {
+  border-style: dashed;
+  opacity: 0.85;
+}
+.ref-card.is-active {
+  border-color: var(--brand-500);
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 3px var(--brand-50);
+}
+.ref-card__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.ref-card__no {
+  flex-shrink: 0;
+  font-weight: 700;
+  color: var(--brand-700);
+  font-variant-numeric: tabular-nums;
 }
 .ref-card__tag {
   flex-shrink: 0;
@@ -1285,35 +1494,28 @@ onMounted(() => {
   color: var(--text-tertiary);
   font-variant-numeric: tabular-nums;
 }
-.ref-card__toggle {
-  margin-left: auto;
+.ref-card__uncited {
   flex-shrink: 0;
-  font-size: 10.5px;
-  color: var(--brand-600);
-}
-.ref-card__snippet {
-  margin: 4px 0 0;
-  font-size: 11.5px;
-  line-height: 1.65;
-  color: var(--text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px dashed var(--border-light);
+  font-size: 10px;
+  line-height: 1.6;
+  color: var(--text-tertiary);
 }
 .ref-card__content {
   margin: 6px 0 0;
-  padding: 8px 10px;
-  border-radius: 6px;
-  background: #0f172a;
-  color: #e2e8f0;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 1.65;
+  padding: 7px 9px;
+  border-radius: 5px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-light);
+  color: var(--text-regular);
+  font-family: inherit;
+  font-size: 11.5px;
+  line-height: 1.7;
   white-space: pre-wrap;
   word-break: break-word;
-  max-height: 220px;
+  max-height: 200px;
   overflow-y: auto;
 }
 .ref-card__meta {
