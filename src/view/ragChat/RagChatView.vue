@@ -94,7 +94,8 @@
                 v-if="!message.isTyping || message.content"
                 class="msg__bubble"
                 :class="{ 'msg__bubble--typing': message.isTyping }"
-                v-html="renderMarkdown(message.content)"
+                v-html="renderMessage(message, index)"
+                @click="handleBubbleClick($event, index)"
               ></div>
               <div v-else class="msg__bubble msg__bubble--thinking">
                 <span></span><span></span><span></span>
@@ -156,6 +157,46 @@
                 </div>
                 <pre v-if="expandedSql === index && message.meta.sql" class="route-info__sql">{{ message.meta.sql }}</pre>
                 <p v-if="message.meta.fallbackNote" class="route-info__fallback">{{ message.meta.fallbackNote }}</p>
+              </div>
+              <div
+                v-if="message.role === 'assistant' && message.meta?.references?.length"
+                class="refs-panel"
+              >
+                <div class="refs-panel__head">
+                  <span class="refs-panel__title">来源溯源</span>
+                  <span class="refs-panel__hint">点击正文 [n] 或片段可展开原文</span>
+                </div>
+                <div
+                  v-for="ref in message.meta.references"
+                  :key="ref.index"
+                  class="ref-card"
+                  :class="{
+                    'is-open': isRefOpen(index, ref.index),
+                    'is-active': activeRef === refKey(index, ref.index),
+                  }"
+                  :data-msg="index"
+                  :data-ref="ref.index"
+                  @click="toggleRef(index, ref.index)"
+                >
+                  <div class="ref-card__head">
+                    <span class="ref-card__no">[{{ ref.index }}]</span>
+                    <span class="ref-card__file" :title="ref.fileName">{{ ref.fileName || '未知来源' }}</span>
+                    <span v-if="ref.type === 'structured'" class="ref-card__tag ref-card__tag--structured">
+                      结构化表
+                    </span>
+                    <span v-else-if="ref.chunkIndex != null" class="ref-card__tag">
+                      第 {{ ref.chunkIndex + 1 }} 片
+                    </span>
+                    <span v-if="ref.score != null" class="ref-card__score">相似度 {{ formatScore(ref.score) }}</span>
+                    <span class="ref-card__toggle">{{ isRefOpen(index, ref.index) ? '收起' : '展开' }}</span>
+                  </div>
+                  <p v-if="!isRefOpen(index, ref.index)" class="ref-card__snippet">{{ ref.snippet }}</p>
+                  <pre v-else class="ref-card__content">{{ ref.content || ref.snippet }}</pre>
+                  <div v-if="ref.type === 'structured'" class="ref-card__meta">
+                    <span>表：{{ ref.table }}</span>
+                    <span v-if="ref.rowCount != null"> · 命中 {{ ref.rowCount }} 行</span>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -264,7 +305,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, nextTick } from 'vue'
 import { marked } from 'marked'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ChatApi, type ChatMessage, type RagRouteMeta } from '@/api/ChatApi'
@@ -293,6 +334,18 @@ const expandedSql = ref<number | null>(null)
 const toggleSql = (index: number) => {
   expandedSql.value = expandedSql.value === index ? null : index
 }
+
+/** 来源溯源片段：展开状态与点击高亮 */
+const expandedRefs = ref<Record<string, boolean>>({})
+const activeRef = ref<string | null>(null)
+let activeRefTimer: ReturnType<typeof setTimeout> | null = null
+const refKey = (msgIdx: number, refIdx: number) => `${msgIdx}-${refIdx}`
+const isRefOpen = (msgIdx: number, refIdx: number) => Boolean(expandedRefs.value[refKey(msgIdx, refIdx)])
+const toggleRef = (msgIdx: number, refIdx: number) => {
+  const key = refKey(msgIdx, refIdx)
+  expandedRefs.value[key] = !expandedRefs.value[key]
+}
+const formatScore = (score: number) => (score <= 1 ? score.toFixed(2) : score.toFixed(1))
 
 const userInitial = (localStorage.getItem('userRole') || 'U').charAt(0).toUpperCase()
 
@@ -393,13 +446,26 @@ const switchSession = async (sessionId: number) => {
   activeSessionId.value = sessionId
   messages.value = []
   expandedSql.value = null
+  expandedRefs.value = {}
+  activeRef.value = null
   try {
     const res: any = await listMessagesApi(sessionId)
     if (res.code === 0) {
-      messages.value = (res.data || []).map((m: any) => ({
-        role: m.role === 'user' ? ('user' as const) : ('assistant' as const),
-        content: m.content,
-      }))
+      messages.value = (res.data || []).map((m: any) => {
+        let meta: RagRouteMeta | undefined
+        if (m.meta) {
+          try {
+            meta = typeof m.meta === 'string' ? (JSON.parse(m.meta) as RagRouteMeta) : (m.meta as RagRouteMeta)
+          } catch {
+            meta = undefined
+          }
+        }
+        return {
+          role: m.role === 'user' ? ('user' as const) : ('assistant' as const),
+          content: m.content,
+          meta,
+        }
+      })
       scrollToBottom()
     }
   } catch (err) {
@@ -413,6 +479,8 @@ const startNewChat = () => {
   activeSessionId.value = null
   messages.value = []
   expandedSql.value = null
+  expandedRefs.value = {}
+  activeRef.value = null
 }
 
 /** 删除会话 */
@@ -566,6 +634,44 @@ const renderMarkdown = (content: string) => {
     console.error('Markdown parsing error:', error)
     return content
   }
+}
+
+/** 渲染回答：把正文中的 [n] 标注（仅当 n 命中本轮 references）转成可点击的溯源引用 */
+const renderMessage = (message: ChatMessage, messageIndex: number) => {
+  const rendered = renderMarkdown(message.content || '')
+  const html = typeof rendered === 'string' ? rendered : ''
+  const refs = message.role === 'assistant' ? message.meta?.references || [] : []
+  if (!refs.length) return html
+  const valid = new Set(refs.map((r) => r.index))
+  return html.replace(/\[(\d{1,2})\](?!\()/g, (_match: string, num: string) => {
+    const n = Number(num)
+    // 只保留本轮真实存在的引用编号；模型臆造的 [n] 直接剔除，避免误导演示
+    if (!valid.has(n)) return ''
+    return `<sup class="cite-ref" data-cite="${n}" data-msg="${messageIndex}" title="查看来源片段 ${n}">[${n}]</sup>`
+  })
+}
+
+/** 点击正文 [n]：展开对应溯源片段、滚动定位并短暂高亮 */
+const handleBubbleClick = (event: MouseEvent, messageIndex: number) => {
+  const target = event.target as HTMLElement | null
+  const cite = target?.closest?.('[data-cite]') as HTMLElement | null
+  if (!cite) return
+  const refNo = Number(cite.getAttribute('data-cite'))
+  if (!refNo) return
+  event.preventDefault()
+  const key = refKey(messageIndex, refNo)
+  expandedRefs.value[key] = true
+  activeRef.value = key
+  if (activeRefTimer) clearTimeout(activeRefTimer)
+  activeRefTimer = setTimeout(() => {
+    activeRef.value = null
+  }, 2600)
+  nextTick(() => {
+    const el = messageContainer.value?.querySelector(
+      `.ref-card[data-msg="${messageIndex}"][data-ref="${refNo}"]`
+    ) as HTMLElement | null
+    el?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  })
 }
 
 onMounted(() => {
@@ -1064,6 +1170,156 @@ onMounted(() => {
 .route-info__fallback {
   margin: 5px 0 0;
   color: #c2410c;
+}
+
+/* ---------------- 来源溯源（分片级引用） ---------------- */
+:deep(.cite-ref) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 16px;
+  padding: 0 4px;
+  margin: 0 1px;
+  border-radius: 4px;
+  background: var(--brand-50);
+  border: 1px solid var(--brand-100);
+  color: var(--brand-700);
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1;
+  vertical-align: super;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+:deep(.cite-ref:hover) {
+  background: var(--brand-100);
+  border-color: var(--brand-500);
+  color: var(--brand-700);
+}
+.refs-panel {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-width: 100%;
+}
+.refs-panel__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+.refs-panel__title {
+  font-weight: 600;
+  color: var(--text-secondary);
+  letter-spacing: 0.01em;
+}
+.refs-panel__hint {
+  font-size: 10.5px;
+  color: var(--text-tertiary);
+}
+.ref-card {
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-light);
+  background: var(--bg-subtle);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+.ref-card:hover {
+  border-color: var(--brand-200);
+  background: var(--bg-surface);
+}
+.ref-card.is-open {
+  background: var(--bg-surface);
+  border-color: var(--brand-200);
+}
+.ref-card.is-active {
+  border-color: var(--brand-500);
+  box-shadow: 0 0 0 3px var(--brand-50);
+}
+.ref-card__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.ref-card__no {
+  flex-shrink: 0;
+  font-weight: 700;
+  color: var(--brand-700);
+  font-variant-numeric: tabular-nums;
+}
+.ref-card__file {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-regular);
+  font-weight: 550;
+}
+.ref-card__tag {
+  flex-shrink: 0;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--brand-50);
+  border: 1px solid var(--brand-100);
+  color: var(--brand-700);
+  font-size: 10px;
+  line-height: 1.6;
+}
+.ref-card__tag--structured {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #047857;
+}
+.ref-card__score {
+  flex-shrink: 0;
+  font-size: 10px;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+.ref-card__toggle {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 10.5px;
+  color: var(--brand-600);
+}
+.ref-card__snippet {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.ref-card__content {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #0f172a;
+  color: #e2e8f0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.ref-card__meta {
+  margin-top: 4px;
+  font-size: 10.5px;
+  color: var(--text-tertiary);
 }
 .route-tools {
   display: flex;

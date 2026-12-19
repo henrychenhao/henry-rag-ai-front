@@ -20,6 +20,24 @@ export interface ToolCallTrace {
   error?: string;
 }
 
+/** 分片级来源引用（对应后端 SourceReference） */
+export interface SourceReference {
+  /** 引用编号，对应正文中的 [n] */
+  index: number;
+  /** chunk：向量检索分片；structured：结构化查询表 */
+  type: 'chunk' | 'structured' | string;
+  fileName?: string;
+  fileId?: string;
+  chunkIndex?: number;
+  /** 原文片段预览 */
+  snippet?: string;
+  /** 完整原文（截断） */
+  content?: string;
+  score?: number;
+  table?: string;
+  rowCount?: number;
+}
+
 /** 后端随 SSE meta 事件下发的路由与执行信息（对应 RagMeta） */
 export interface RagRouteMeta {
   mode: string;
@@ -28,6 +46,8 @@ export interface RagRouteMeta {
   scopeSource?: 'selected' | 'auto' | 'all' | string;
   scopeFiles?: string[];
   sources?: string[];
+  /** 分片级来源引用，供 [n] 行内引用与点击溯源 */
+  references?: SourceReference[];
   retrievedCount?: number;
   sql?: string;
   rowCount?: number;
