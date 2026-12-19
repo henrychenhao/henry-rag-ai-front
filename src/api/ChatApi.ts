@@ -6,6 +6,20 @@ export const ChatApi = {
   RagChat: "/ai/rag",
 };
 
+/** Tool Calling 兜底路由中单次工具调用轨迹（对应后端 ToolCallTrace） */
+export interface ToolCallTrace {
+  name: string;
+  label?: string;
+  args?: string;
+  success?: boolean;
+  sql?: string;
+  rowCount?: number;
+  tables?: string[];
+  retrievedCount?: number;
+  sources?: string[];
+  error?: string;
+}
+
 /** 后端随 SSE meta 事件下发的路由与执行信息（对应 RagMeta） */
 export interface RagRouteMeta {
   mode: string;
@@ -21,6 +35,7 @@ export interface RagRouteMeta {
   chunkCount?: number;
   batchCount?: number;
   truncated?: boolean;
+  tools?: ToolCallTrace[];
   fallbackNote?: string;
 }
 

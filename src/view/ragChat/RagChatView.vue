@@ -131,6 +131,29 @@
                     来源：{{ message.meta.sources.join('、') }}
                   </span>
                 </div>
+                <div v-if="message.meta.tools && message.meta.tools.length" class="route-tools">
+                  <div v-for="(tool, tIdx) in message.meta.tools" :key="tIdx" class="route-tool">
+                    <span class="route-tool__index">{{ tIdx + 1 }}</span>
+                    <span class="route-tool__name">{{ tool.label || tool.name }}</span>
+                    <span
+                      class="route-tool__status"
+                      :class="{ 'route-tool__status--failed': tool.success === false }"
+                    >
+                      {{ tool.success === false ? '失败' : '成功' }}
+                    </span>
+                    <span v-if="tool.args" class="route-tool__detail">入参：{{ tool.args }}</span>
+                    <span v-if="tool.rowCount != null" class="route-tool__detail">命中 {{ tool.rowCount }} 行</span>
+                    <span v-if="tool.retrievedCount != null" class="route-tool__detail">
+                      召回 {{ tool.retrievedCount }} 个分片
+                    </span>
+                    <span
+                      v-if="tool.success === false && tool.error"
+                      class="route-tool__detail route-tool__detail--error"
+                    >
+                      {{ tool.error }}
+                    </span>
+                  </div>
+                </div>
                 <pre v-if="expandedSql === index && message.meta.sql" class="route-info__sql">{{ message.meta.sql }}</pre>
                 <p v-if="message.meta.fallbackNote" class="route-info__fallback">{{ message.meta.fallbackNote }}</p>
               </div>
@@ -275,6 +298,7 @@ const userInitial = (localStorage.getItem('userRole') || 'U').charAt(0).toUpperC
 
 const suggestions = [
   '一年级一班有多少人？',
+  '李辰晞是男生还是女生？',
   '总结企业办公室规章制度的主要内容',
   '公司考勤制度是怎么规定的？',
 ]
@@ -968,6 +992,11 @@ onMounted(() => {
   border-color: #fed7aa;
   color: #c2410c;
 }
+.route-badge--tool_calling {
+  background: #f5f3ff;
+  border-color: #ddd6fe;
+  color: #6d28d9;
+}
 .route-info {
   margin-top: 6px;
   max-width: 100%;
@@ -1035,6 +1064,60 @@ onMounted(() => {
 .route-info__fallback {
   margin: 5px 0 0;
   color: #c2410c;
+}
+.route-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+.route-tool {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: #faf5ff;
+  border: 1px solid #ede9fe;
+  font-size: 11px;
+  line-height: 1.6;
+  color: #5b21b6;
+}
+.route-tool__index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: #ede9fe;
+  color: #6d28d9;
+  font-size: 9.5px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.route-tool__name {
+  font-weight: 600;
+}
+.route-tool__status {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  color: #047857;
+  font-size: 10px;
+  font-weight: 600;
+}
+.route-tool__status--failed {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+.route-tool__detail {
+  color: var(--text-tertiary);
+  word-break: break-all;
+}
+.route-tool__detail--error {
+  color: #b91c1c;
 }
 
 /* ---------------- 输入区 ---------------- */
