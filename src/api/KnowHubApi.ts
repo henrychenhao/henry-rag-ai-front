@@ -1,7 +1,7 @@
 import { KnowApi } from "./common";
 import { BASE_URL } from "@/http/config";
 import axios from "axios";
-import { DownloadFileDto,DeleteFileDto, QueryFileDto, LifecycleActionDto } from "./dto";
+import { DownloadFileDto,DeleteFileDto, QueryFileDto, LifecycleActionDto, FileMetaUpdateDto } from "./dto";
 import type { ChunkStrategyKey } from "@/constants/chunking";
 import service from "@/http";
 import handleAuthError from "@/api/authUtils";
@@ -88,11 +88,39 @@ export const queryFileApi = async (params: QueryFileDto): Promise<Res> => {
   });
 };
 
-// 删除指定ID列表的知识库
+// 把 id 列表序列化为逗号分隔字符串，兼容 Spring @RequestParam List<Long>
+const joinIds = (ids: number[] | number) => (Array.isArray(ids) ? ids.join(",") : ids);
+
+// 删除指定ID列表的知识库（软删：移入回收站）
 export const deleteFileApi = async (params: DeleteFileDto): Promise<Res> => {
   return service.delete(KnowApi.DeleteFile, {
-    params,
+    params: { ids: joinIds(params.ids) },
   });
+};
+
+// 从回收站恢复资料
+export const restoreFilesApi = async (ids: number[]): Promise<Res> => {
+  return service.post(KnowApi.RestoreFile, null, { params: { ids: joinIds(ids) } });
+};
+
+// 彻底删除回收站中的资料
+export const purgeFilesApi = async (ids: number[]): Promise<Res> => {
+  return service.delete(KnowApi.PurgeFile, { params: { ids: joinIds(ids) } });
+};
+
+// 查询同一资料的全部版本（按版本号倒序）
+export const listFileVersionsApi = async (id: number): Promise<Res> => {
+  return service.get(KnowApi.FileVersions, { params: { id } });
+};
+
+// 对比两个版本的正文差异
+export const diffVersionsApi = async (fromId: number, toId: number): Promise<Res> => {
+  return service.get(KnowApi.FileDiff, { params: { fromId, toId } });
+};
+
+// 编辑资料属性：负责人、复核周期、生效/失效时间
+export const updateFileMetaApi = async (payload: FileMetaUpdateDto): Promise<Res> => {
+  return service.post(KnowApi.UpdateFileMeta, payload);
 };
 
 // 下载指定ID列表的知识库

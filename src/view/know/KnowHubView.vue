@@ -343,6 +343,7 @@
             <el-option label="已过期" value="EXPIRED" />
             <el-option label="已替代" value="SUPERSEDED" />
             <el-option label="已归档" value="ARCHIVED" />
+            <el-option label="已删除（回收站）" value="DELETED" />
           </el-select>
           <el-button type="primary" plain @click="handleSearch">搜索</el-button>
         </div>
@@ -351,12 +352,22 @@
       <div class="bulk-bar" v-if="selectedFiles.length">
         <span class="bulk-bar__count">已选择 {{ selectedFiles.length }} 项</span>
         <div class="bulk-bar__actions">
-          <el-button size="small" plain type="primary" @click="batchDownload">
-            <el-icon><Download /></el-icon>批量下载
-          </el-button>
-          <el-button size="small" plain type="danger" @click="batchDelete">
-            <el-icon><Delete /></el-icon>批量删除
-          </el-button>
+          <template v-if="isDeletedMode">
+            <el-button size="small" plain type="primary" @click="batchRestore">
+              <el-icon><RefreshRight /></el-icon>批量恢复
+            </el-button>
+            <el-button size="small" plain type="danger" @click="batchPurge">
+              <el-icon><Delete /></el-icon>批量彻底删除
+            </el-button>
+          </template>
+          <template v-else>
+            <el-button size="small" plain type="primary" @click="batchDownload">
+              <el-icon><Download /></el-icon>批量下载
+            </el-button>
+            <el-button size="small" plain type="danger" @click="batchDelete">
+              <el-icon><Delete /></el-icon>批量删除
+            </el-button>
+          </template>
           <el-button size="small" text @click="selectedFiles = []">取消选择</el-button>
         </div>
       </div>
@@ -378,7 +389,11 @@
             <template #default="{ row }">
               <div class="file-cell">
                 <span class="file-cell__badge">{{ fileExt(row.fileName) }}</span>
-                <span class="file-cell__name" :title="row.fileName">{{ row.fileName }}</span>
+                <span
+                  class="file-cell__name is-link"
+                  :title="`点击查看详情与版本历史：${row.fileName}`"
+                  @click="openFileDetail(row)"
+                >{{ row.fileName }}</span>
                 <span v-if="row.version" class="version-pill" :title="`同一资料第 ${row.version} 版`">v{{ row.version }}</span>
               </div>
             </template>
@@ -415,18 +430,25 @@
               <span class="text-muted">{{ formatDate(row.updateTime) }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="230" fixed="right">
+          <el-table-column label="操作" :width="isDeletedMode ? 200 : 265" fixed="right">
             <template #default="{ row }">
-              <el-button link type="primary" @click="openFilePreview(row)">下载</el-button>
-              <el-button v-if="canRenew(row)" link type="primary" @click="renewFile(row.id, row.fileName)">续期</el-button>
-              <el-button v-if="canOffline(row)" link type="warning" @click="offlineFile(row.id, row.fileName)">下线</el-button>
-              <el-button link type="danger" @click="deleteStoreFile(row)">删除</el-button>
+              <template v-if="isDeletedMode">
+                <el-button link type="primary" @click="restoreStoreFile(row)">恢复</el-button>
+                <el-button link type="danger" @click="purgeStoreFile(row)">彻底删除</el-button>
+              </template>
+              <template v-else>
+                <el-button link type="primary" @click="openFileDetail(row)">详情</el-button>
+                <el-button link type="primary" @click="downloadStoreFile(row)">下载</el-button>
+                <el-button v-if="canRenew(row)" link type="primary" @click="renewFile(row.id, row.fileName)">续期</el-button>
+                <el-button v-if="canOffline(row)" link type="warning" @click="offlineFile(row.id, row.fileName)">下线</el-button>
+                <el-button link type="danger" @click="deleteStoreFile(row)">删除</el-button>
+              </template>
             </template>
           </el-table-column>
           <template #empty>
             <div class="empty-state">
               <div class="empty-state__icon"><el-icon><FolderOpened /></el-icon></div>
-              <p>还没有文档，上传第一份资料开始构建知识库</p>
+              <p>{{ isDeletedMode ? "回收站是空的" : "还没有文档，上传第一份资料开始构建知识库" }}</p>
             </div>
           </template>
         </el-table>
@@ -445,6 +467,183 @@
         />
       </div>
     </section>
+
+    <!-- 资料详情：基本信息 / 属性编辑 / 版本历史与对比 -->
+    <el-drawer
+      v-model="detailVisible"
+      :title="detailFile ? `资料详情 · ${detailFile.fileName}` : '资料详情'"
+      size="640px"
+      class="file-detail-drawer"
+    >
+      <div v-if="detailFile" class="detail-body">
+        <div class="detail-head">
+          <span class="file-cell__badge">{{ fileExt(detailFile.fileName) }}</span>
+          <div class="detail-head__title">
+            <span class="detail-head__name">{{ detailFile.fileName }}</span>
+            <div class="detail-head__meta">
+              <span v-if="detailFile.version" class="version-pill">v{{ detailFile.version }}</span>
+              <span class="status-tag" :class="`status-tag--${statusMeta(detailFile).tone}`">{{ statusMeta(detailFile).label }}</span>
+              <span v-if="detailFile.owner" class="detail-owner">负责人：{{ detailFile.owner }}</span>
+            </div>
+          </div>
+        </div>
+
+        <section class="detail-section">
+          <p class="detail-section__title">基本信息</p>
+          <dl class="detail-grid">
+            <div>
+              <dt>逻辑文档标识</dt>
+              <dd class="mono" :title="detailFile.docKey">{{ detailFile.docKey || "—" }}</dd>
+            </div>
+            <div>
+              <dt>分片</dt>
+              <dd>{{ detailFile.chunkCount != null ? `${detailFile.chunkCount} 片 · ${strategyLabel(detailFile.chunkStrategy)}` : "—" }}</dd>
+            </div>
+            <div>
+              <dt>内容指纹</dt>
+              <dd class="mono" :title="detailFile.contentHash">
+                {{ detailFile.contentHash ? detailFile.contentHash.slice(0, 16) + "…" : "—" }}
+              </dd>
+            </div>
+            <div>
+              <dt>版本</dt>
+              <dd>v{{ detailFile.version || 1 }}（共 {{ versions.length || 1 }} 个版本）</dd>
+            </div>
+            <div>
+              <dt>上传时间</dt>
+              <dd>{{ formatDate(detailFile.createTime) }}</dd>
+            </div>
+            <div>
+              <dt>最近更新</dt>
+              <dd>{{ formatDate(detailFile.updateTime) }}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section v-if="canEditMeta" class="detail-section">
+          <p class="detail-section__title">资料属性</p>
+          <el-form label-position="top" class="meta-form" @submit.prevent>
+            <div class="meta-form__row">
+              <el-form-item label="负责人">
+                <el-input v-model="metaForm.owner" placeholder="填写资料负责人" clearable maxlength="64" />
+              </el-form-item>
+              <el-form-item label="复核周期（天）">
+                <el-input-number
+                  v-model="metaForm.reviewCycleDays"
+                  :min="0"
+                  :max="3650"
+                  :controls="false"
+                  placeholder="如 180，留空不自动复核"
+                  class="meta-number"
+                />
+              </el-form-item>
+            </div>
+            <div class="meta-form__row">
+              <el-form-item label="生效时间">
+                <el-date-picker
+                  v-model="metaForm.effectiveFrom"
+                  type="datetime"
+                  value-format="YYYY-MM-DD HH:mm:ss"
+                  placeholder="留空表示立即生效"
+                  clearable
+                  class="meta-date"
+                />
+              </el-form-item>
+              <el-form-item label="失效时间">
+                <el-date-picker
+                  v-model="metaForm.effectiveTo"
+                  type="datetime"
+                  value-format="YYYY-MM-DD HH:mm:ss"
+                  placeholder="留空表示长期有效"
+                  clearable
+                  class="meta-date"
+                />
+              </el-form-item>
+            </div>
+            <div class="meta-form__foot">
+              <p class="meta-hint">到期前会自动提醒；已过期资料把失效时间改为空或未来时间即可恢复生效。</p>
+              <el-button type="primary" :loading="savingMeta" @click="saveFileMeta">保存修改</el-button>
+            </div>
+          </el-form>
+        </section>
+
+        <section class="detail-section">
+          <p class="detail-section__title">
+            版本历史
+            <span class="count-pill">{{ versions.length }}</span>
+          </p>
+          <div v-if="versionsLoading" class="detail-empty">加载中…</div>
+          <div v-else-if="!versions.length" class="detail-empty">暂无版本记录</div>
+          <div
+            v-for="v in versions"
+            :key="v.id"
+            class="version-row"
+            :class="{ 'is-current': v.id === detailFile.id }"
+          >
+            <div class="version-row__main">
+              <span class="version-row__badge">v{{ v.version || 1 }}</span>
+              <div class="version-row__info">
+                <p class="version-row__name" :title="v.fileName">{{ v.fileName }}</p>
+                <p class="version-row__meta">
+                  {{ formatDate(v.createTime) }} · {{ v.chunkCount != null ? v.chunkCount + " 片" : "—" }}
+                </p>
+              </div>
+              <span class="status-tag" :class="`status-tag--${statusMeta(v).tone}`">{{ statusMeta(v).label }}</span>
+              <el-button link type="primary" size="small" @click="downloadVersion(v)">下载原件</el-button>
+            </div>
+          </div>
+
+          <div v-if="versions.length > 1" class="diff-panel">
+            <p class="diff-panel__title">版本对比</p>
+            <div class="diff-controls">
+              <el-select v-model="diffFromId" placeholder="旧版本" size="small" class="diff-select">
+                <el-option
+                  v-for="v in versions"
+                  :key="v.id"
+                  :label="`v${v.version || 1} · ${formatDate(v.createTime)}`"
+                  :value="v.id"
+                />
+              </el-select>
+              <span class="diff-arrow">→</span>
+              <el-select v-model="diffToId" placeholder="新版本" size="small" class="diff-select">
+                <el-option
+                  v-for="v in versions"
+                  :key="v.id"
+                  :label="`v${v.version || 1} · ${formatDate(v.createTime)}`"
+                  :value="v.id"
+                />
+              </el-select>
+              <el-button type="primary" size="small" :loading="diffLoading" @click="runVersionDiff">开始对比</el-button>
+            </div>
+            <div v-if="diffError" class="diff-error">{{ diffError }}</div>
+            <template v-else-if="diffResult">
+              <div class="diff-summary">
+                <span class="diff-chip diff-chip--add">+{{ diffResult.added }} 新增</span>
+                <span class="diff-chip diff-chip--del">-{{ diffResult.removed }} 删除</span>
+                <span class="diff-chip diff-chip--equal">{{ diffResult.unchanged }} 未变</span>
+                <span v-if="diffResult.truncated" class="diff-truncated">内容较长，已截断</span>
+              </div>
+              <p v-if="diffResult.message" class="diff-message">{{ diffResult.message }}</p>
+              <div v-if="diffResult.lines && diffResult.lines.length" class="diff-view">
+                <div
+                  v-for="(line, idx) in diffResult.lines"
+                  :key="idx"
+                  class="diff-line"
+                  :class="`diff-line--${line.type}`"
+                >
+                  <span class="diff-line__no">{{ line.oldLine ?? "" }}</span>
+                  <span class="diff-line__no">{{ line.newLine ?? "" }}</span>
+                  <span class="diff-line__sign">
+                    {{ line.type === "add" ? "+" : line.type === "del" ? "-" : line.type === "gap" ? "…" : " " }}
+                  </span>
+                  <span class="diff-line__text">{{ line.text }}</span>
+                </div>
+              </div>
+            </template>
+          </div>
+        </section>
+      </div>
+    </el-drawer>
   </div>
 </template>
 
@@ -454,15 +653,27 @@ import {
   uploadFileApi,
   queryFileApi,
   deleteFileApi,
-  downloadFileApi,
   previewChunksApi,
   renewFilesApi,
   offlineFilesApi,
   listLifecycleNoticesApi,
+  restoreFilesApi,
+  purgeFilesApi,
+  listFileVersionsApi,
+  diffVersionsApi,
+  updateFileMetaApi,
   type ChunkOptionsPayload,
 } from "@/api/KnowHubApi";
-import type { StoreFile, ChunkPreview, ChunkRecommendation, LifecycleNotice } from "@/api/data";
-import type { QueryFileDto } from "@/api/dto";
+import { fetchSourceBlobApi } from "@/api/SourceFileApi";
+import type {
+  StoreFile,
+  ChunkPreview,
+  ChunkRecommendation,
+  LifecycleNotice,
+  VersionDiffResult,
+} from "@/api/data";
+import type { QueryFileDto, FileMetaUpdateDto } from "@/api/dto";
+import { nextTick, reactive } from "vue";
 import {
   STRATEGY_DEFS,
   DEFAULT_STRATEGY_KEY,
@@ -480,6 +691,7 @@ const storeFileData = ref<StoreFile[]>([]);
 const queryFileDto = ref<QueryFileDto>({ page: 1, pageSize: 10, fileName: "", docStatus: "" });
 const lifecycleNotices = ref<LifecycleNotice[]>([]);
 const REMIND_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+const isDeletedMode = computed(() => queryFileDto.value.docStatus === "DELETED");
 const isUploading = ref(false);
 const isLoading = ref(false);
 const storeFileTotal = ref(0);
@@ -678,7 +890,8 @@ const loadLifecycleNotices = () => {
     .catch(() => {});
 };
 
-const canRenew = (row: StoreFile) => row.docStatus !== "SUPERSEDED" && row.docStatus !== "ARCHIVED";
+const canRenew = (row: StoreFile) =>
+  !["SUPERSEDED", "ARCHIVED", "DELETED"].includes(row.docStatus || "ACTIVE");
 const canOffline = (row: StoreFile) => (row.docStatus || "ACTIVE") === "ACTIVE";
 
 const isExpiring = (row: StoreFile) => {
@@ -689,6 +902,7 @@ const isExpiring = (row: StoreFile) => {
 
 const statusMeta = (row: StoreFile): { tone: string; label: string } => {
   const status = row.docStatus || "ACTIVE";
+  if (status === "DELETED") return { tone: "muted", label: "已删除" };
   if (status === "SUPERSEDED") return { tone: "muted", label: "已替代" };
   if (status === "ARCHIVED") return { tone: "muted", label: "已归档" };
   if (status === "EXPIRED") return { tone: "danger", label: "已过期" };
@@ -752,6 +966,174 @@ const offlineFile = (id: number, fileName: string) => {
         });
     })
     .catch(() => {});
+};
+
+// ---------------- 资料详情 / 版本历史 / 版本对比 ----------------
+const detailVisible = ref(false);
+const detailFile = ref<StoreFile | null>(null);
+const versions = ref<StoreFile[]>([]);
+const versionsLoading = ref(false);
+const savingMeta = ref(false);
+const metaForm = reactive<{
+  owner: string;
+  reviewCycleDays: number | undefined;
+  effectiveFrom: string | null;
+  effectiveTo: string | null;
+}>({ owner: "", reviewCycleDays: undefined, effectiveFrom: null, effectiveTo: null });
+const diffFromId = ref<number | undefined>();
+const diffToId = ref<number | undefined>();
+const diffLoading = ref(false);
+const diffResult = ref<VersionDiffResult | null>(null);
+const diffError = ref("");
+
+const canEditMeta = computed(() => {
+  const status = detailFile.value?.docStatus || "ACTIVE";
+  return !["SUPERSEDED", "DELETED", "ARCHIVED"].includes(status);
+});
+
+const toDateInput = (value: Date | string | undefined | null): string | null => {
+  if (!value) return null;
+  return format(new Date(value), "yyyy-MM-dd HH:mm:ss");
+};
+
+const fillMetaForm = (file: StoreFile) => {
+  metaForm.owner = file.owner || "";
+  metaForm.reviewCycleDays =
+    file.reviewCycleDays != null && file.reviewCycleDays > 0 ? file.reviewCycleDays : undefined;
+  metaForm.effectiveFrom = toDateInput(file.effectiveFrom);
+  metaForm.effectiveTo = toDateInput(file.effectiveTo);
+};
+
+const resetDiff = () => {
+  diffResult.value = null;
+  diffError.value = "";
+  diffLoading.value = false;
+};
+
+const loadVersions = async (id: number) => {
+  versionsLoading.value = true;
+  try {
+    const res = await listFileVersionsApi(id);
+    if (res.code == 0) {
+      const list: StoreFile[] = res.data || [];
+      versions.value = list;
+      const current = list.find((v) => v.id === detailFile.value?.id);
+      if (current) {
+        detailFile.value = current;
+        fillMetaForm(current);
+      }
+      if (list.length > 1) {
+        // 默认：旧版本 = 次新，对比版本 = 最新
+        diffFromId.value = list[1].id;
+        diffToId.value = list[0].id;
+      } else {
+        diffFromId.value = undefined;
+        diffToId.value = undefined;
+      }
+    }
+  } catch (err) {
+    console.error(err);
+  } finally {
+    versionsLoading.value = false;
+  }
+};
+
+const openFileDetail = (row: StoreFile) => {
+  detailFile.value = row;
+  detailVisible.value = true;
+  resetDiff();
+  versions.value = [];
+  fillMetaForm(row);
+  loadVersions(row.id);
+};
+
+const saveFileMeta = () => {
+  if (!detailFile.value) return;
+  if (metaForm.effectiveFrom && metaForm.effectiveTo && metaForm.effectiveTo <= metaForm.effectiveFrom) {
+    ElMessage({ type: "warning", message: "失效时间必须晚于生效时间" });
+    return;
+  }
+  const payload: FileMetaUpdateDto = {
+    id: detailFile.value.id,
+    owner: metaForm.owner ?? "",
+    reviewCycleDays: metaForm.reviewCycleDays ? Number(metaForm.reviewCycleDays) : 0,
+    effectiveFrom: metaForm.effectiveFrom || "",
+    effectiveTo: metaForm.effectiveTo || "",
+  };
+  savingMeta.value = true;
+  updateFileMetaApi(payload)
+    .then((res) => {
+      if (res.code == 0) {
+        ElMessage({ type: "success", message: res.data });
+        refreshList();
+        loadVersions(payload.id);
+      } else {
+        ElMessage({ type: "error", message: res.message });
+      }
+    })
+    .catch((err) => {
+      ElMessage({ type: "error", message: err?.response?.data?.message || "保存失败" });
+    })
+    .finally(() => {
+      savingMeta.value = false;
+    });
+};
+
+const runVersionDiff = () => {
+  if (!diffFromId.value || !diffToId.value) return;
+  if (diffFromId.value === diffToId.value) {
+    ElMessage({ type: "warning", message: "请选择两个不同的版本" });
+    return;
+  }
+  diffLoading.value = true;
+  diffError.value = "";
+  diffResult.value = null;
+  diffVersionsApi(diffFromId.value, diffToId.value)
+    .then((res) => {
+      if (res.code == 0) {
+        diffResult.value = res.data;
+      } else {
+        diffError.value = res.message || "版本对比失败";
+      }
+    })
+    .catch((err) => {
+      diffError.value = err?.response?.data?.message || "版本对比失败";
+    })
+    .finally(() => {
+      diffLoading.value = false;
+    });
+};
+
+// ---------------- 下载（带鉴权拉取 blob 后触发浏览器下载） ----------------
+const triggerBlobDownload = (blob: Blob, fileName: string) => {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+};
+
+const downloadSourceFile = async (id: number, fileName: string, silent = false) => {
+  const blob = await fetchSourceBlobApi(id, "download");
+  triggerBlobDownload(blob, fileName);
+  if (!silent) {
+    ElMessage({ type: "success", message: `已开始下载「${fileName}」` });
+  }
+};
+
+const downloadStoreFile = (row: StoreFile) => {
+  downloadSourceFile(row.id, row.fileName).catch((err) => {
+    ElMessage({ type: "error", message: err?.response?.data?.message || "下载失败" });
+  });
+};
+
+const downloadVersion = (v: StoreFile) => {
+  downloadSourceFile(v.id, v.fileName).catch((err) => {
+    ElMessage({ type: "error", message: err?.response?.data?.message || "下载失败" });
+  });
 };
 
 const loadStoreFileData = () => {
@@ -832,42 +1214,75 @@ const uploadFile = () => {
 };
 
 const deleteStoreFile = (e: any) => {
-  ElMessageBox.confirm(`确定要删除「${e.fileName}」吗？删除后不可恢复。`, "删除文档", {
-    confirmButtonText: "删除",
-    cancelButtonText: "取消",
-    type: "warning",
-    confirmButtonClass: "el-button--danger",
-  })
+  ElMessageBox.confirm(
+    `删除后「${e.fileName}」将移入回收站，不再参与问答检索；原文件与历史引用会保留，可随时恢复。`,
+    "删除文档",
+    {
+      confirmButtonText: "移入回收站",
+      cancelButtonText: "取消",
+      type: "warning",
+      confirmButtonClass: "el-button--danger",
+    }
+  )
     .then(() => {
       deleteFileApi({ ids: e.id })
         .then((res) => {
           if (res.code == 0) {
             ElMessage({ type: "success", message: res.data });
-            loadStoreFileData();
+            refreshList();
           } else {
             ElMessage({ type: "error", message: res.message });
           }
         })
         .catch((err) => {
-          ElMessage({ type: "error", message: err });
+          ElMessage({ type: "error", message: err?.response?.data?.message || "删除失败" });
         });
     })
     .catch(() => {});
 };
 
-const openFilePreview = (e: any) => {
-  downloadFileApi({ ids: e.id })
+const restoreStoreFile = (e: any) => {
+  restoreFilesApi([e.id])
     .then((res) => {
       if (res.code == 0) {
         ElMessage({ type: "success", message: res.data });
-        loadStoreFileData();
+        refreshList();
       } else {
         ElMessage({ type: "error", message: res.message });
       }
     })
     .catch((err) => {
-      ElMessage({ type: "error", message: err });
+      ElMessage({ type: "error", message: err?.response?.data?.message || "恢复失败" });
     });
+};
+
+const purgeStoreFile = (e: any) => {
+  ElMessageBox.confirm(
+    `彻底删除「${e.fileName}」后，原文件、向量分片与结构化数据都会被清除，历史回答中的引用将无法再打开，且不可恢复。`,
+    "彻底删除",
+    {
+      confirmButtonText: "彻底删除",
+      cancelButtonText: "取消",
+      type: "warning",
+      confirmButtonClass: "el-button--danger",
+    }
+  )
+    .then(() => {
+      purgeFilesApi([e.id])
+        .then((res) => {
+          if (res.code == 0) {
+            ElMessage({ type: "success", message: res.data });
+            if (detailFile.value?.id === e.id) detailVisible.value = false;
+            refreshList();
+          } else {
+            ElMessage({ type: "error", message: res.message });
+          }
+        })
+        .catch((err) => {
+          ElMessage({ type: "error", message: err?.response?.data?.message || "彻底删除失败" });
+        });
+    })
+    .catch(() => {});
 };
 
 const handleSizeChange = (val: number) => {
@@ -886,12 +1301,16 @@ const handleSelectionChange = (selection: any[]) => {
 
 const batchDelete = () => {
   if (selectedFiles.value.length === 0) return;
-  ElMessageBox.confirm(`确定要删除选中的 ${selectedFiles.value.length} 份文件吗？`, "批量删除", {
-    confirmButtonText: "删除",
-    cancelButtonText: "取消",
-    type: "warning",
-    confirmButtonClass: "el-button--danger",
-  })
+  ElMessageBox.confirm(
+    `确定将选中的 ${selectedFiles.value.length} 份文件移入回收站吗？移入后不再参与问答检索，可随时恢复。`,
+    "批量删除",
+    {
+      confirmButtonText: "移入回收站",
+      cancelButtonText: "取消",
+      type: "warning",
+      confirmButtonClass: "el-button--danger",
+    }
+  )
     .then(() => {
       const ids: number[] = selectedFiles.value.map((file) => file.id);
       deleteFileApi({ ids })
@@ -899,13 +1318,62 @@ const batchDelete = () => {
           if (res.code == 0) {
             ElMessage({ type: "success", message: res.data });
             selectedFiles.value = [];
-            loadStoreFileData();
+            refreshList();
           } else {
             ElMessage({ type: "error", message: res.message });
           }
         })
         .catch((err) => {
-          ElMessage({ type: "error", message: err });
+          ElMessage({ type: "error", message: err?.response?.data?.message || "删除失败" });
+        });
+    })
+    .catch(() => {});
+};
+
+const batchRestore = () => {
+  if (selectedFiles.value.length === 0) return;
+  const ids: number[] = selectedFiles.value.map((file) => file.id);
+  restoreFilesApi(ids)
+    .then((res) => {
+      if (res.code == 0) {
+        ElMessage({ type: "success", message: res.data });
+        selectedFiles.value = [];
+        refreshList();
+      } else {
+        ElMessage({ type: "error", message: res.message });
+      }
+    })
+    .catch((err) => {
+      ElMessage({ type: "error", message: err?.response?.data?.message || "恢复失败" });
+    });
+};
+
+const batchPurge = () => {
+  if (selectedFiles.value.length === 0) return;
+  ElMessageBox.confirm(
+    `彻底删除选中的 ${selectedFiles.value.length} 份资料后，原文件、向量分片与结构化数据都会被清除，历史回答中的引用将无法再打开，且不可恢复。`,
+    "批量彻底删除",
+    {
+      confirmButtonText: "彻底删除",
+      cancelButtonText: "取消",
+      type: "warning",
+      confirmButtonClass: "el-button--danger",
+    }
+  )
+    .then(() => {
+      const ids: number[] = selectedFiles.value.map((file) => file.id);
+      purgeFilesApi(ids)
+        .then((res) => {
+          if (res.code == 0) {
+            ElMessage({ type: "success", message: res.data });
+            selectedFiles.value = [];
+            refreshList();
+          } else {
+            ElMessage({ type: "error", message: res.message });
+          }
+        })
+        .catch((err) => {
+          ElMessage({ type: "error", message: err?.response?.data?.message || "彻底删除失败" });
         });
     })
     .catch(() => {});
@@ -913,20 +1381,16 @@ const batchDelete = () => {
 
 const batchDownload = () => {
   if (selectedFiles.value.length === 0) return;
-  const ids: number[] = selectedFiles.value.map((file) => file.id);
-  downloadFileApi({ ids })
-    .then((res) => {
-      if (res.code == 0) {
-        ElMessage({ type: "success", message: res.data });
-        selectedFiles.value = [];
-        loadStoreFileData();
-      } else {
-        ElMessage({ type: "error", message: res.message });
-      }
-    })
-    .catch((err) => {
-      ElMessage({ type: "error", message: err });
-    });
+  const files = [...selectedFiles.value];
+  ElMessage({ type: "info", message: `开始下载 ${files.length} 个文件` });
+  files.forEach((file, idx) => {
+    setTimeout(() => {
+      downloadSourceFile(file.id, file.fileName, true).catch(() => {
+        ElMessage({ type: "error", message: `「${file.fileName}」下载失败` });
+      });
+    }, idx * 300);
+  });
+  selectedFiles.value = [];
 };
 
 onMounted(() => {
@@ -1789,4 +2253,304 @@ onBeforeUnmount(() => {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+.file-cell__name.is-link {
+  cursor: pointer;
+}
+.file-cell__name.is-link:hover {
+  color: var(--brand-600);
+  text-decoration: underline;
+}
+
+/* ---------- 资料详情抽屉 ---------- */
+.detail-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.detail-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border-light);
+}
+.detail-head__title {
+  min-width: 0;
+  flex: 1;
+}
+.detail-head__name {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+  word-break: break-all;
+}
+.detail-head__meta {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.detail-owner {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.detail-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.detail-section__title {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.detail-grid {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+}
+.detail-grid dt {
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+  margin-bottom: 2px;
+}
+.detail-grid dd {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-regular);
+  word-break: break-all;
+}
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.detail-empty {
+  padding: 14px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--text-tertiary);
+  border: 1px dashed var(--border-base);
+  border-radius: var(--radius-sm);
+}
+
+.meta-form__row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 14px;
+}
+.meta-form :deep(.el-form-item) {
+  margin-bottom: 12px;
+}
+.meta-form :deep(.el-form-item__label) {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-bottom: 4px;
+  padding: 0;
+  line-height: 1.4;
+}
+.meta-number,
+.meta-date {
+  width: 100%;
+}
+.meta-form__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.meta-hint {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+  line-height: 1.5;
+}
+
+.version-row {
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-light);
+  background: var(--bg-surface);
+}
+.version-row.is-current {
+  border-color: var(--brand-200);
+  background: var(--brand-50);
+}
+.version-row__main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.version-row__badge {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--brand-600);
+  background: var(--brand-50);
+  border-radius: 5px;
+  padding: 2px 6px;
+}
+.version-row.is-current .version-row__badge {
+  background: var(--bg-surface);
+}
+.version-row__info {
+  flex: 1;
+  min-width: 0;
+}
+.version-row__name {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.version-row__meta {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+}
+
+.diff-panel {
+  margin-top: 4px;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+}
+.diff-panel__title {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.diff-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.diff-select {
+  flex: 1;
+  min-width: 130px;
+}
+.diff-arrow {
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+.diff-error {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-xs);
+  font-size: 12px;
+  color: var(--danger-600);
+  background: var(--danger-50);
+}
+.diff-summary {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.diff-chip {
+  font-size: 11.5px;
+  font-weight: 600;
+  border-radius: var(--radius-full);
+  padding: 1px 8px;
+}
+.diff-chip--add {
+  color: var(--success-600);
+  background: var(--success-50);
+}
+.diff-chip--del {
+  color: var(--danger-600);
+  background: var(--danger-50);
+}
+.diff-chip--equal {
+  color: var(--text-secondary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-base);
+}
+.diff-truncated {
+  font-size: 11.5px;
+  color: var(--warning-600);
+}
+.diff-message {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.diff-view {
+  margin-top: 10px;
+  max-height: 360px;
+  overflow: auto;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-light);
+  background: var(--bg-surface);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.diff-line {
+  display: flex;
+  align-items: flex-start;
+  padding: 1px 8px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.diff-line__no {
+  flex-shrink: 0;
+  width: 34px;
+  text-align: right;
+  color: var(--text-tertiary);
+  user-select: none;
+  font-size: 11px;
+}
+.diff-line__sign {
+  flex-shrink: 0;
+  width: 18px;
+  text-align: center;
+  user-select: none;
+}
+.diff-line__text {
+  flex: 1;
+  min-width: 0;
+}
+.diff-line--add {
+  background: #ecfdf5;
+  color: #065f46;
+}
+.diff-line--del {
+  background: #fef2f2;
+  color: #991b1b;
+}
+.diff-line--equal {
+  color: var(--text-regular);
+}
+.diff-line--gap {
+  background: var(--bg-subtle);
+  color: var(--text-tertiary);
+  font-style: italic;
+  justify-content: center;
+}
+.diff-line--gap .diff-line__no,
+.diff-line--gap .diff-line__sign {
+  display: none;
+}
+.diff-line--gap .diff-line__text {
+  flex: 0 1 auto;
+  text-align: center;
+}
+
 </style>

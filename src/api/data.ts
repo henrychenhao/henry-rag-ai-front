@@ -15,6 +15,8 @@ export interface StoreFile {
   docStatus?: string;
   /** 上一版本文件 ID */
   prevVersionId?: number;
+  /** 原始文件内容 SHA-256 指纹 */
+  contentHash?: string;
   /** 生效时间 */
   effectiveFrom?: Date | string;
   /** 失效时间，为空表示长期有效 */
@@ -99,4 +101,30 @@ export interface ChunkPreview {
   /** 智能推荐结果，仅 AUTO 请求返回 */
   recommendation?: ChunkRecommendation | null;
   chunks: ChunkItem[];
+}
+
+export interface VersionDiffLine {
+  /** add 新增 / del 删除 / equal 未变 / gap 省略的相同内容 */
+  type: "add" | "del" | "equal" | "gap" | string;
+  oldLine?: number | null;
+  newLine?: number | null;
+  text: string;
+}
+
+export interface VersionDiffResult {
+  fromId: number;
+  toId: number;
+  fromFileName?: string;
+  toFileName?: string;
+  fromVersion?: number;
+  toVersion?: number;
+  fromChunkCount?: number;
+  toChunkCount?: number;
+  added: number;
+  removed: number;
+  unchanged: number;
+  identical: boolean;
+  truncated: boolean;
+  lines: VersionDiffLine[];
+  message?: string | null;
 }

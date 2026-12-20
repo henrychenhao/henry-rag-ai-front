@@ -11,6 +11,11 @@ export const enum KnowApi {
   LifecycleOffline = "/knowledge/lifecycle/offline",
   LifecycleNotices = "/knowledge/lifecycle/notices",
   LifecycleScan = "/knowledge/lifecycle/scan",
+  RestoreFile = "/knowledge/restore",
+  PurgeFile = "/knowledge/purge",
+  FileVersions = "/knowledge/file/versions",
+  FileDiff = "/knowledge/file/diff",
+  UpdateFileMeta = "/knowledge/file/meta",
 }
 
 export const enum ChatApi {

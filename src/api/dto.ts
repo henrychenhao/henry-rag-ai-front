@@ -53,6 +53,18 @@ export interface DeleteFileDto {
   ids: number[];
 }
 
+export interface FileMetaUpdateDto {
+  id: number;
+  /** 负责人，传空串清空 */
+  owner?: string;
+  /** 复核周期（天），0 表示清空 */
+  reviewCycleDays?: number;
+  /** 生效时间，传空串清空；格式 YYYY-MM-DD HH:mm:ss */
+  effectiveFrom?: string;
+  /** 失效时间，传空串清空（长期有效）；格式 YYYY-MM-DD HH:mm:ss */
+  effectiveTo?: string;
+}
+
 export interface DownloadFileDto {
   ids: number[];
 }
