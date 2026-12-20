@@ -186,6 +186,24 @@
                     <span class="ref-group__nos">
                       <sup v-for="ref in groupShownRefs(group, index)" :key="ref.index">[{{ ref.index }}]</sup>
                     </span>
+                    <span class="ref-group__actions">
+                      <button
+                        type="button"
+                        class="ref-group__action"
+                        title="查看原文件并定位到该片段"
+                        @click.stop="openSourceViewer(groupShownRefs(group, index)[0] || group.refs[0])"
+                      >
+                        原文件
+                      </button>
+                      <button
+                        type="button"
+                        class="ref-group__action"
+                        title="下载原文件"
+                        @click.stop="downloadSourceRef(groupShownRefs(group, index)[0] || group.refs[0])"
+                      >
+                        下载
+                      </button>
+                    </span>
                     <span class="ref-group__toggle">{{ isGroupOpen(index, group) ? '收起' : '展开原文' }}</span>
                   </div>
                   <p v-if="!isGroupOpen(index, group)" class="ref-group__snippet">
@@ -213,6 +231,15 @@
                         </span>
                         <span v-if="ref.score != null" class="ref-card__score">相似度 {{ formatScore(ref.score) }}</span>
                         <span v-if="!isRefCited(message, ref.index)" class="ref-card__uncited">未被正文引用</span>
+                        <button
+                          v-if="canLocateRef(ref)"
+                          type="button"
+                          class="ref-card__locate"
+                          title="在原文中定位并高亮该片段"
+                          @click.stop="openSourceViewer(ref)"
+                        >
+                          定位原文
+                        </button>
                       </div>
                       <pre class="ref-card__content">{{ ref.content || ref.snippet }}</pre>
                       <div v-if="ref.type === 'structured'" class="ref-card__meta">
@@ -326,14 +353,80 @@
         </p>
       </aside>
     </div>
+
+    <!-- 原文件查看 / 定位弹窗 -->
+    <el-dialog
+      v-model="sourceViewer.visible"
+      :title="sourceViewer.fileName || '原文件'"
+      width="min(1080px, 94vw)"
+      top="5vh"
+      class="source-viewer-dialog"
+      append-to-body
+      destroy-on-close
+      @closed="closeSourceViewer"
+    >
+      <div v-loading="sourceViewer.loading" class="source-viewer">
+        <div class="source-viewer__bar">
+          <span class="source-viewer__icon">{{ fileExt(sourceViewer.fileName) }}</span>
+          <span class="source-viewer__meta">
+            <template v-if="sourceViewer.fileType === 'pdf'">
+              <span v-if="sourceViewer.page" class="source-viewer__chip is-hit">
+                第 {{ sourceViewer.page }} 页<template v-if="sourceViewer.totalPages"> / 共 {{ sourceViewer.totalPages }} 页</template>
+              </span>
+              <span v-else-if="sourceViewer.totalPages" class="source-viewer__chip">共 {{ sourceViewer.totalPages }} 页</span>
+            </template>
+            <span v-else-if="sourceViewer.fileType === 'text' && sourceViewer.located" class="source-viewer__chip is-hit">
+              已定位到原文第 {{ sourceViewer.start + 1 }} 字起并高亮
+            </span>
+            <span v-else-if="sourceViewer.fileType === 'image'" class="source-viewer__chip">图片预览</span>
+          </span>
+          <span class="source-viewer__actions">
+            <button
+              v-if="sourceViewer.previewUrl && (sourceViewer.fileType === 'pdf' || sourceViewer.fileType === 'image')"
+              type="button"
+              class="source-viewer__btn"
+              @click="openSourceExternally"
+            >
+              新窗口打开
+            </button>
+            <button
+              type="button"
+              class="source-viewer__btn is-primary"
+              :disabled="sourceViewer.loading || !sourceViewer.fileId"
+              @click="downloadSourceFile(sourceViewer.fileId, sourceViewer.fileName)"
+            >
+              下载原文件
+            </button>
+          </span>
+        </div>
+        <p v-if="sourceViewer.message" class="source-viewer__notice">{{ sourceViewer.message }}</p>
+        <iframe
+          v-if="sourceViewer.fileType === 'pdf' && sourceViewer.previewUrl"
+          :src="sourceViewer.previewUrl"
+          class="source-viewer__frame"
+          title="原文件预览"
+        ></iframe>
+        <div
+          v-else-if="sourceViewer.fileType === 'image' && sourceViewer.previewUrl"
+          class="source-viewer__image-wrap"
+        >
+          <img :src="sourceViewer.previewUrl" :alt="sourceViewer.fileName" class="source-viewer__image" />
+        </div>
+        <pre v-else-if="sourceViewer.fileType === 'text'" ref="sourceTextRef" class="source-viewer__text"><template v-if="sourceHit"><span>{{ sourceBefore }}</span><mark ref="sourceMarkRef" class="source-viewer__mark">{{ sourceHit }}</mark><span>{{ sourceAfter }}</span></template><template v-else>{{ sourceViewer.text }}</template></pre>
+        <div v-else-if="!sourceViewer.loading" class="source-viewer__empty">
+          暂不支持在线预览该格式，请下载原文件查看。
+        </div>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, nextTick } from 'vue'
+import { ref, reactive, computed, onMounted, nextTick } from 'vue'
 import { marked } from 'marked'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ChatApi, type ChatMessage, type RagRouteMeta, type SourceReference } from '@/api/ChatApi'
+import { locateSourceApi, fetchSourceBlobApi, type SourceLocateResult } from '@/api/SourceFileApi'
 import { getStreamChat } from '@/api/StreamApi'
 import { queryFileApi } from '@/api/KnowHubApi'
 import {
@@ -450,6 +543,193 @@ const hasUncitedRefs = (message: ChatMessage) => {
 }
 const toggleAllRefs = (msgIdx: number) => {
   showAllRefs.value[msgIdx] = !showAllRefs.value[msgIdx]
+}
+
+/* ---------------- 原文件查看 / 下载 / 定位 ---------------- */
+const sourceTextRef = ref<HTMLElement | null>(null)
+const sourceMarkRef = ref<HTMLElement | null>(null)
+const sourceViewer = reactive({
+  visible: false,
+  loading: false,
+  fileName: '',
+  fileId: '',
+  fileType: '',
+  previewUrl: '',
+  page: null as number | null,
+  totalPages: null as number | null,
+  located: false,
+  start: 0,
+  end: 0,
+  text: '',
+  message: '',
+})
+let sourceObjectUrl = ''
+
+/** 解析引用对应的知识库文件 ID：优先用引用自带的 fileId，历史数据按文件名回查文件列表 */
+const resolveSourceFileId = (ref?: SourceReference | null) => {
+  if (!ref) return ''
+  if (ref.fileId) return String(ref.fileId)
+  const hit = knowledgeFiles.value.find((f) => f.fileName === ref.fileName)
+  return hit ? String(hit.id) : ''
+}
+
+/** 结构化表引用不是具体分片，不提供「定位原文」，仅支持查看/下载原文件 */
+const canLocateRef = (ref: SourceReference) =>
+  ref.type !== 'structured' && (ref.chunkIndex != null || Boolean(ref.content || ref.snippet))
+
+const revokeSourcePreview = () => {
+  if (sourceObjectUrl) {
+    URL.revokeObjectURL(sourceObjectUrl)
+    sourceObjectUrl = ''
+  }
+  sourceViewer.previewUrl = ''
+}
+
+const blobErrorMessage = async (blob: unknown): Promise<string | null> => {
+  if (!(blob instanceof Blob) || !blob.type.includes('json')) return null
+  try {
+    const text = await blob.text()
+    const json = JSON.parse(text)
+    return json?.message || json?.msg || null
+  } catch {
+    return null
+  }
+}
+
+const extractRequestError = async (err: any, fallback: string): Promise<string> => {
+  const data = err?.response?.data
+  if (data instanceof Blob) {
+    const msg = await blobErrorMessage(data)
+    if (msg) return msg
+  }
+  if (typeof data === 'string' && data) return data
+  return err?.message || fallback
+}
+
+const sourceBefore = computed(() => {
+  if (sourceViewer.fileType !== 'text' || !sourceViewer.located) return ''
+  return sourceViewer.text.slice(0, sourceViewer.start)
+})
+const sourceHit = computed(() => {
+  if (sourceViewer.fileType !== 'text' || !sourceViewer.located) return ''
+  return sourceViewer.text.slice(sourceViewer.start, sourceViewer.end)
+})
+const sourceAfter = computed(() => {
+  if (sourceViewer.fileType !== 'text') return ''
+  return sourceViewer.located ? sourceViewer.text.slice(sourceViewer.end) : sourceViewer.text
+})
+
+/** 下载原文件（保留原始文件名） */
+const downloadSourceFile = async (fileId: string, fileName?: string) => {
+  if (!fileId) return
+  try {
+    const res: any = await fetchSourceBlobApi(fileId, 'download')
+    const blob = res instanceof Blob ? res : (res?.data as Blob)
+    const jsonMsg = await blobErrorMessage(blob)
+    if (jsonMsg) throw new Error(jsonMsg)
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = fileName || 'download'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1500)
+    ElMessage({ type: 'success', message: `已开始下载：${fileName || '原文件'}`, duration: 1800 })
+  } catch (err: any) {
+    ElMessage({ type: 'error', message: await extractRequestError(err, '下载原文件失败，请稍后重试') })
+  }
+}
+
+const downloadSourceRef = (ref?: SourceReference | null) => {
+  if (!ref) return
+  const fileId = resolveSourceFileId(ref)
+  if (!fileId) {
+    ElMessage({ type: 'warning', message: '未找到该来源对应的知识库文件，可能已被删除' })
+    return
+  }
+  downloadSourceFile(fileId, ref.fileName)
+}
+
+/** 打开原文件查看器并定位分片：PDF 跳到对应页，文本类高亮原文片段 */
+const openSourceViewer = async (ref?: SourceReference | null) => {
+  if (!ref) return
+  const fileId = resolveSourceFileId(ref)
+  if (!fileId) {
+    ElMessage({ type: 'warning', message: '未找到该来源对应的知识库文件，可能已被删除' })
+    return
+  }
+  revokeSourcePreview()
+  Object.assign(sourceViewer, {
+    visible: true,
+    loading: true,
+    fileName: ref.fileName || '原文件',
+    fileId,
+    fileType: '',
+    previewUrl: '',
+    page: null,
+    totalPages: null,
+    located: false,
+    start: 0,
+    end: 0,
+    text: '',
+    message: '',
+  })
+  try {
+    const res: any = await locateSourceApi({
+      fileId,
+      chunkIndex: ref.chunkIndex,
+      needle: ref.content || ref.snippet || undefined,
+    })
+    if (!res || res.code !== 0 || !res.data) {
+      throw new Error(res?.message || '原文件定位失败')
+    }
+    const data = res.data as SourceLocateResult
+    sourceViewer.fileType = data.fileType || 'other'
+    if (data.fileName) sourceViewer.fileName = data.fileName
+    sourceViewer.page = data.page ?? null
+    sourceViewer.totalPages = data.totalPages ?? null
+    sourceViewer.located = Boolean(data.located)
+    sourceViewer.start = data.start ?? 0
+    sourceViewer.end = data.end ?? 0
+    sourceViewer.text = data.text || ''
+    sourceViewer.message = data.message || ''
+
+    if (data.fileType === 'pdf' || data.fileType === 'image') {
+      const blobRes: any = await fetchSourceBlobApi(fileId, 'preview')
+      const blob = blobRes instanceof Blob ? blobRes : (blobRes?.data as Blob)
+      const jsonMsg = await blobErrorMessage(blob)
+      if (jsonMsg) throw new Error(jsonMsg)
+      sourceObjectUrl = URL.createObjectURL(blob)
+      sourceViewer.previewUrl =
+        data.fileType === 'pdf' && data.page
+          ? `${sourceObjectUrl}#page=${data.page}&zoom=page-width`
+          : sourceObjectUrl
+    }
+    sourceViewer.loading = false
+    if (data.fileType === 'text' && data.located) {
+      await nextTick()
+      sourceMarkRef.value?.scrollIntoView({ block: 'center' })
+    }
+  } catch (err: any) {
+    sourceViewer.loading = false
+    sourceViewer.fileType = sourceViewer.fileType || 'other'
+    sourceViewer.message =
+      sourceViewer.message || (await extractRequestError(err, '原文件加载失败，请稍后重试'))
+  }
+}
+
+const openSourceExternally = () => {
+  if (sourceViewer.previewUrl) {
+    window.open(sourceViewer.previewUrl, '_blank', 'noopener')
+  }
+}
+
+const closeSourceViewer = () => {
+  revokeSourcePreview()
+  sourceViewer.loading = false
+  sourceViewer.text = ''
+  sourceViewer.message = ''
 }
 
 const userInitial = (localStorage.getItem('userRole') || 'U').charAt(0).toUpperCase()
@@ -1418,8 +1698,31 @@ onMounted(() => {
   color: var(--brand-600);
   font-variant-numeric: tabular-nums;
 }
-.ref-group__toggle {
+.ref-group__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
   margin-left: auto;
+}
+.ref-group__action {
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border-light);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 10px;
+  line-height: 1.6;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.ref-group__action:hover {
+  border-color: var(--brand-200);
+  color: var(--brand-700);
+  background: var(--brand-50);
+}
+.ref-group__toggle {
+  margin-left: 2px;
   flex-shrink: 0;
   font-size: 10.5px;
   color: var(--brand-600);
@@ -1522,6 +1825,23 @@ onMounted(() => {
   margin-top: 4px;
   font-size: 10.5px;
   color: var(--text-tertiary);
+}
+.ref-card__locate {
+  margin-left: auto;
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--brand-100);
+  background: var(--brand-50);
+  color: var(--brand-700);
+  font-size: 10px;
+  line-height: 1.6;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.ref-card__locate:hover {
+  border-color: var(--brand-300);
+  background: var(--brand-100);
 }
 .route-tools {
   display: flex;
@@ -1822,5 +2142,172 @@ onMounted(() => {
   .session-side {
     width: 180px;
   }
+}
+</style>
+
+<style>
+/* 原文件查看弹窗（el-dialog 追加到 body，使用非 scoped 样式） */
+.source-viewer-dialog .el-dialog__header {
+  padding: 16px 20px 10px;
+  margin-right: 0;
+}
+.source-viewer-dialog .el-dialog__title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.source-viewer-dialog .el-dialog__body {
+  padding: 0 18px 16px;
+}
+.source-viewer {
+  min-height: 180px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.source-viewer__bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+  background: var(--bg-subtle);
+}
+.source-viewer__icon {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--brand-50);
+  border: 1px solid var(--brand-100);
+  color: var(--brand-700);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.source-viewer__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.source-viewer__chip {
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border-light);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.7;
+}
+.source-viewer__chip.is-hit {
+  border-color: #fcd34d;
+  background: #fffbeb;
+  color: #b45309;
+  font-weight: 600;
+}
+.source-viewer__actions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.source-viewer__btn {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-light);
+  background: var(--bg-surface);
+  color: var(--text-regular);
+  font-size: 11.5px;
+  line-height: 1.5;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.source-viewer__btn:hover:not(:disabled) {
+  border-color: var(--brand-300);
+  color: var(--brand-700);
+}
+.source-viewer__btn.is-primary {
+  border-color: var(--brand-500);
+  background: var(--brand-600, #2563eb);
+  color: #fff;
+}
+.source-viewer__btn.is-primary:hover:not(:disabled) {
+  opacity: 0.92;
+  color: #fff;
+}
+.source-viewer__btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.source-viewer__notice {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #b45309;
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+.source-viewer__frame {
+  width: 100%;
+  height: 74vh;
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+  background: #f8fafc;
+}
+.source-viewer__image-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+  background: #f8fafc;
+  max-height: 74vh;
+  overflow: auto;
+}
+.source-viewer__image {
+  max-width: 100%;
+  max-height: 72vh;
+  object-fit: contain;
+  border-radius: 4px;
+}
+.source-viewer__text {
+  margin: 0;
+  padding: 14px 16px;
+  max-height: 68vh;
+  overflow: auto;
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+  background: var(--bg-surface);
+  color: var(--text-regular);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.85;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.source-viewer__mark {
+  background: #fde68a;
+  color: #7c2d12;
+  padding: 1px 2px;
+  border-radius: 3px;
+  box-shadow: 0 0 0 2px #fde68a;
+  scroll-margin: 120px;
+}
+.source-viewer__empty {
+  padding: 30px 16px;
+  text-align: center;
+  color: var(--text-tertiary);
+  font-size: 12.5px;
+  border: 1px dashed var(--border-light);
+  border-radius: 8px;
 }
 </style>
