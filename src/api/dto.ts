@@ -38,6 +38,15 @@ export interface QueryFileDto {
   page: number;
   pageSize: number;
   fileName: string | undefined;
+  /** 状态筛选：ACTIVE / EXPIRED / SUPERSEDED / ARCHIVED，空为全部 */
+  docStatus?: string;
+}
+
+export interface LifecycleActionDto {
+  ids: number[];
+  effectiveTo?: string;
+  reviewCycleDays?: number;
+  owner?: string;
 }
 
 export interface DeleteFileDto {

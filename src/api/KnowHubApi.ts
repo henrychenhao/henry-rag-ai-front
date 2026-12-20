@@ -1,7 +1,7 @@
 import { KnowApi } from "./common";
 import { BASE_URL } from "@/http/config";
 import axios from "axios";
-import { DownloadFileDto,DeleteFileDto, QueryFileDto } from "./dto";
+import { DownloadFileDto,DeleteFileDto, QueryFileDto, LifecycleActionDto } from "./dto";
 import type { ChunkStrategyKey } from "@/constants/chunking";
 import service from "@/http";
 import handleAuthError from "@/api/authUtils";
@@ -100,4 +100,24 @@ export const downloadFileApi = async (params: DownloadFileDto): Promise<Res> => 
   return service.get(KnowApi.DownloadFile, {
     params,
   });
+};
+
+// 资料续期：设置新的有效期并恢复生效
+export const renewFilesApi = async (payload: LifecycleActionDto): Promise<Res> => {
+  return service.post(KnowApi.LifecycleRenew, payload);
+};
+
+// 资料下线：立即停止参与检索（可续期恢复）
+export const offlineFilesApi = async (payload: LifecycleActionDto): Promise<Res> => {
+  return service.post(KnowApi.LifecycleOffline, payload);
+};
+
+// 查询资料生命周期提醒（默认 PENDING）
+export const listLifecycleNoticesApi = async (status = "PENDING"): Promise<Res> => {
+  return service.get(KnowApi.LifecycleNotices, { params: { status } });
+};
+
+// 手动触发资料生命周期扫描
+export const scanLifecycleApi = async (): Promise<Res> => {
+  return service.post(KnowApi.LifecycleScan);
 };

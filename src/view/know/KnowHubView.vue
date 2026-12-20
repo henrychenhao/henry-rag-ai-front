@@ -16,6 +16,32 @@
       </template>
     </PageHeader>
 
+    <!-- 资料到期提醒 -->
+    <section v-if="lifecycleNotices.length" class="card lifecycle-banner">
+      <div class="lifecycle-banner__head">
+        <p class="lifecycle-banner__title">
+          <el-icon><Bell /></el-icon>资料到期提醒
+          <span class="count-pill">{{ lifecycleNotices.length }}</span>
+        </p>
+        <p class="lifecycle-banner__sub">以下资料临近或已超过有效期，过期后将不再参与问答检索</p>
+      </div>
+      <div class="lifecycle-banner__list">
+        <div v-for="notice in lifecycleNotices" :key="notice.id" class="lifecycle-banner__item">
+          <span
+            class="status-tag"
+            :class="notice.noticeType === 'EXPIRED' ? 'status-tag--danger' : 'status-tag--warning'"
+          >
+            {{ notice.noticeType === "EXPIRED" ? "已过期" : "临期" }}
+          </span>
+          <span class="lifecycle-banner__msg" :title="notice.message">{{ notice.message }}</span>
+          <div class="lifecycle-banner__actions">
+            <el-button link type="primary" size="small" @click="renewFile(notice.fileId, notice.fileName)">续期</el-button>
+            <el-button link type="danger" size="small" @click="offlineFile(notice.fileId, notice.fileName)">下线</el-button>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- 上传 + 分片策略 + 实时预览 -->
     <section class="card setup-card">
       <div class="setup-grid">
@@ -25,7 +51,7 @@
             <p class="block-head__title">
               <el-icon><UploadFilled /></el-icon>选择文档
             </p>
-            <p class="block-head__sub">支持 PDF、Word、Markdown、Excel、TXT 等格式，单文件最大 100MB</p>
+            <p class="block-head__sub">支持 PDF、Word、Markdown、Excel、TXT 等格式，单文件最大 100MB；同名文件再次上传会自动作为新版本，旧版本下线</p>
           </div>
 
           <el-upload
@@ -306,6 +332,18 @@
           >
             <template #prefix><el-icon><Search /></el-icon></template>
           </el-input>
+          <el-select
+            v-model="queryFileDto.docStatus"
+            placeholder="全部状态"
+            clearable
+            class="status-select"
+            @change="handleSearch"
+          >
+            <el-option label="生效中" value="ACTIVE" />
+            <el-option label="已过期" value="EXPIRED" />
+            <el-option label="已替代" value="SUPERSEDED" />
+            <el-option label="已归档" value="ARCHIVED" />
+          </el-select>
           <el-button type="primary" plain @click="handleSearch">搜索</el-button>
         </div>
       </div>
@@ -341,6 +379,7 @@
               <div class="file-cell">
                 <span class="file-cell__badge">{{ fileExt(row.fileName) }}</span>
                 <span class="file-cell__name" :title="row.fileName">{{ row.fileName }}</span>
+                <span v-if="row.version" class="version-pill" :title="`同一资料第 ${row.version} 版`">v{{ row.version }}</span>
               </div>
             </template>
           </el-table-column>
@@ -355,6 +394,17 @@
               <span v-else class="text-tertiary">—</span>
             </template>
           </el-table-column>
+          <el-table-column label="状态" width="100">
+            <template #default="{ row }">
+              <span class="status-tag" :class="`status-tag--${statusMeta(row).tone}`">{{ statusMeta(row).label }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="有效期至" width="150">
+            <template #default="{ row }">
+              <span v-if="row.effectiveTo" :class="effectiveToClass(row)">{{ formatDate(row.effectiveTo) }}</span>
+              <span v-else class="text-tertiary">长期有效</span>
+            </template>
+          </el-table-column>
           <el-table-column label="上传时间" width="165">
             <template #default="{ row }">
               <span class="text-muted">{{ formatDate(row.createTime) }}</span>
@@ -365,9 +415,11 @@
               <span class="text-muted">{{ formatDate(row.updateTime) }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="150" fixed="right">
+          <el-table-column label="操作" width="230" fixed="right">
             <template #default="{ row }">
               <el-button link type="primary" @click="openFilePreview(row)">下载</el-button>
+              <el-button v-if="canRenew(row)" link type="primary" @click="renewFile(row.id, row.fileName)">续期</el-button>
+              <el-button v-if="canOffline(row)" link type="warning" @click="offlineFile(row.id, row.fileName)">下线</el-button>
               <el-button link type="danger" @click="deleteStoreFile(row)">删除</el-button>
             </template>
           </el-table-column>
@@ -404,9 +456,12 @@ import {
   deleteFileApi,
   downloadFileApi,
   previewChunksApi,
+  renewFilesApi,
+  offlineFilesApi,
+  listLifecycleNoticesApi,
   type ChunkOptionsPayload,
 } from "@/api/KnowHubApi";
-import type { StoreFile, ChunkPreview, ChunkRecommendation } from "@/api/data";
+import type { StoreFile, ChunkPreview, ChunkRecommendation, LifecycleNotice } from "@/api/data";
 import type { QueryFileDto } from "@/api/dto";
 import {
   STRATEGY_DEFS,
@@ -422,7 +477,9 @@ import PageHeader from "@/components/PageHeader.vue";
 const MAX_FILE_SIZE = 100 * 1024 * 1024;
 
 const storeFileData = ref<StoreFile[]>([]);
-const queryFileDto = ref<QueryFileDto>({ page: 1, pageSize: 10, fileName: "" });
+const queryFileDto = ref<QueryFileDto>({ page: 1, pageSize: 10, fileName: "", docStatus: "" });
+const lifecycleNotices = ref<LifecycleNotice[]>([]);
+const REMIND_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const isUploading = ref(false);
 const isLoading = ref(false);
 const storeFileTotal = ref(0);
@@ -611,6 +668,92 @@ const fileExt = (name: string) => {
   return ext.length > 4 ? ext.slice(0, 4) : ext || "DOC";
 };
 
+const loadLifecycleNotices = () => {
+  listLifecycleNoticesApi("PENDING")
+    .then((res) => {
+      if (res.code == 0) {
+        lifecycleNotices.value = res.data || [];
+      }
+    })
+    .catch(() => {});
+};
+
+const canRenew = (row: StoreFile) => row.docStatus !== "SUPERSEDED" && row.docStatus !== "ARCHIVED";
+const canOffline = (row: StoreFile) => (row.docStatus || "ACTIVE") === "ACTIVE";
+
+const isExpiring = (row: StoreFile) => {
+  if ((row.docStatus || "ACTIVE") !== "ACTIVE" || !row.effectiveTo) return false;
+  const diff = new Date(row.effectiveTo).getTime() - Date.now();
+  return diff > 0 && diff <= REMIND_WINDOW_MS;
+};
+
+const statusMeta = (row: StoreFile): { tone: string; label: string } => {
+  const status = row.docStatus || "ACTIVE";
+  if (status === "SUPERSEDED") return { tone: "muted", label: "已替代" };
+  if (status === "ARCHIVED") return { tone: "muted", label: "已归档" };
+  if (status === "EXPIRED") return { tone: "danger", label: "已过期" };
+  if (isExpiring(row)) return { tone: "warning", label: "临期" };
+  return { tone: "success", label: "生效中" };
+};
+
+const effectiveToClass = (row: StoreFile) => {
+  const tone = statusMeta(row).tone;
+  if (tone === "danger") return "effective-danger";
+  if (tone === "warning") return "effective-warning";
+  return "text-muted";
+};
+
+const promptRenewDays = (fileName: string) =>
+  ElMessageBox.prompt(`为「${fileName}」设置新的有效期（未来多少天后失效）`, "资料续期", {
+    inputValue: "365",
+    inputPattern: /^[1-9]\d*$/,
+    inputErrorMessage: "请输入正整数天数",
+    confirmButtonText: "确认续期",
+    cancelButtonText: "取消",
+  });
+
+const renewFile = (id: number, fileName: string) => {
+  promptRenewDays(fileName)
+    .then(({ value }) => {
+      renewFilesApi({ ids: [id], reviewCycleDays: Number(value) })
+        .then((res) => {
+          if (res.code == 0) {
+            ElMessage({ type: "success", message: res.data });
+            refreshList();
+          } else {
+            ElMessage({ type: "error", message: res.message });
+          }
+        })
+        .catch((err) => {
+          ElMessage({ type: "error", message: err?.response?.data?.message || "续期失败" });
+        });
+    })
+    .catch(() => {});
+};
+
+const offlineFile = (id: number, fileName: string) => {
+  ElMessageBox.confirm(`下线后「${fileName}」将立即停止参与问答检索（可随时续期恢复），确定下线吗？`, "资料下线", {
+    confirmButtonText: "下线",
+    cancelButtonText: "取消",
+    type: "warning",
+  })
+    .then(() => {
+      offlineFilesApi({ ids: [id] })
+        .then((res) => {
+          if (res.code == 0) {
+            ElMessage({ type: "success", message: res.data });
+            refreshList();
+          } else {
+            ElMessage({ type: "error", message: res.message });
+          }
+        })
+        .catch((err) => {
+          ElMessage({ type: "error", message: err?.response?.data?.message || "下线失败" });
+        });
+    })
+    .catch(() => {});
+};
+
 const loadStoreFileData = () => {
   isLoading.value = true;
   const params = { ...queryFileDto.value };
@@ -632,7 +775,10 @@ const loadStoreFileData = () => {
     });
 };
 
-const refreshList = () => loadStoreFileData();
+const refreshList = () => {
+  loadStoreFileData();
+  loadLifecycleNotices();
+};
 
 const handleSearch = () => {
   queryFileDto.value.page = 1;
@@ -784,7 +930,7 @@ const batchDownload = () => {
 };
 
 onMounted(() => {
-  loadStoreFileData();
+  refreshList();
 });
 
 onBeforeUnmount(() => {
@@ -1444,6 +1590,117 @@ onBeforeUnmount(() => {
 
 .search-input {
   width: 220px;
+}
+
+.status-select {
+  width: 130px;
+}
+
+.lifecycle-banner {
+  padding: 16px 20px;
+  margin-bottom: 16px;
+  border-left: 3px solid var(--warning-600);
+}
+.lifecycle-banner__head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.lifecycle-banner__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.lifecycle-banner__sub {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.lifecycle-banner__list {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.lifecycle-banner__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+}
+.lifecycle-banner__msg {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--text-regular);
+}
+.lifecycle-banner__actions {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+}
+
+.status-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--radius-full);
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+.status-tag--success {
+  color: var(--success-600);
+  background: var(--success-50);
+  border-color: #bbf7d0;
+}
+.status-tag--warning {
+  color: var(--warning-600);
+  background: var(--warning-50);
+  border-color: #fde68a;
+}
+.status-tag--danger {
+  color: var(--danger-600);
+  background: var(--danger-50);
+  border-color: #fecaca;
+}
+.status-tag--muted {
+  color: var(--text-secondary);
+  background: var(--bg-subtle);
+  border-color: var(--border-base);
+}
+
+.version-pill {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-base);
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+
+.effective-danger {
+  color: var(--danger-600);
+  font-weight: 500;
+}
+.effective-warning {
+  color: var(--warning-600);
+  font-weight: 500;
 }
 
 .bulk-bar {

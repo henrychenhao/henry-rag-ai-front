@@ -7,8 +7,42 @@ export interface StoreFile {
   chunkStrategy?: string;
   /** 分片数量，历史文件可能为空 */
   chunkCount?: number;
+  /** 逻辑文档标识（同名资料共享） */
+  docKey?: string;
+  /** 版本号 */
+  version?: number;
+  /** 状态：ACTIVE 生效 / SUPERSEDED 已被新版本替代 / EXPIRED 已过期 / ARCHIVED 已归档 */
+  docStatus?: string;
+  /** 上一版本文件 ID */
+  prevVersionId?: number;
+  /** 生效时间 */
+  effectiveFrom?: Date | string;
+  /** 失效时间，为空表示长期有效 */
+  effectiveTo?: Date | string;
+  /** 复核周期（天） */
+  reviewCycleDays?: number;
+  /** 资料负责人 */
+  owner?: string;
   createTime: Date;
   updateTime: Date;
+}
+
+export interface LifecycleNotice {
+  id: number;
+  fileId: number;
+  fileName: string;
+  docKey?: string;
+  version?: number;
+  /** EXPIRING 临期 / EXPIRED 已过期 */
+  noticeType: string;
+  dueDate?: Date | string;
+  owner?: string;
+  message: string;
+  /** PENDING / DONE / CLOSED */
+  status: string;
+  handleAction?: string;
+  createTime?: Date | string;
+  updateTime?: Date | string;
 }
 
 export interface ChunkItem {

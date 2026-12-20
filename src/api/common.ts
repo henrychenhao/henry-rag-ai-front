@@ -7,6 +7,10 @@ export const enum KnowApi {
   QueryFile = "/knowledge/contents",
   DeleteFile = "/knowledge/delete",
   DownloadFile = "/knowledge/download",
+  LifecycleRenew = "/knowledge/lifecycle/renew",
+  LifecycleOffline = "/knowledge/lifecycle/offline",
+  LifecycleNotices = "/knowledge/lifecycle/notices",
+  LifecycleScan = "/knowledge/lifecycle/scan",
 }
 
 export const enum ChatApi {
