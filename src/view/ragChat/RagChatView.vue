@@ -189,6 +189,28 @@
                 <p v-if="message.meta.fallbackNote" class="route-info__fallback">{{ message.meta.fallbackNote }}</p>
               </div>
               <div
+                v-if="message.role === 'assistant' && !message.isTyping && feedbackIdOf(message)"
+                class="feedback"
+              >
+                <span class="feedback__label">这个回答有帮助吗？</span>
+                <button
+                  type="button"
+                  class="feedback__btn"
+                  :class="{ 'feedback__btn--up': feedbackOf(message) === 'UP' }"
+                  @click="submitFeedback(message, 'UP')"
+                >
+                  <el-icon :size="13"><CircleCheck /></el-icon>有帮助
+                </button>
+                <button
+                  type="button"
+                  class="feedback__btn"
+                  :class="{ 'feedback__btn--down': feedbackOf(message) === 'DOWN' }"
+                  @click="submitFeedback(message, 'DOWN')"
+                >
+                  <el-icon :size="13"><CircleClose /></el-icon>没帮助
+                </button>
+              </div>
+              <div
                 v-if="message.role === 'assistant' && message.meta?.references?.length"
                 class="refs-panel"
               >
@@ -458,7 +480,7 @@
 import { ref, reactive, computed, onMounted, nextTick } from 'vue'
 import { marked } from 'marked'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ChatApi, type ChatMessage, type GroundingResult, type RagRouteMeta, type SourceReference } from '@/api/ChatApi'
+import { ChatApi, submitFeedbackApi, type ChatMessage, type GroundingResult, type RagRouteMeta, type SourceReference } from '@/api/ChatApi'
 import { locateSourceApi, fetchSourceBlobApi, type SourceLocateResult } from '@/api/SourceFileApi'
 import { getStreamChat } from '@/api/StreamApi'
 import { queryFileApi } from '@/api/KnowHubApi'
@@ -508,6 +530,28 @@ const groundingTag = (type: string) => {
   if (type === 'CITATION') return '引用'
   if (type === 'CLAIM') return '依据'
   return '校验'
+}
+
+/** 回答反馈：qaId 来自 SSE qa 事件或历史消息 meta.qaId */
+const feedbackIdOf = (message: ChatMessage): number | null => message.qaId ?? message.meta?.qaId ?? null
+const feedbackOf = (message: ChatMessage): string => message.feedback || message.meta?.feedback || ''
+const submitFeedback = async (message: ChatMessage, rating: 'UP' | 'DOWN') => {
+  const id = feedbackIdOf(message)
+  if (!id) return
+  const prev = feedbackOf(message)
+  if (prev === rating) return
+  try {
+    const res: any = await submitFeedbackApi({ id, rating })
+    if (res?.code === 0) {
+      message.feedback = rating
+      ElMessage.success(rating === 'UP' ? '感谢认可，反馈已记录' : '已记录反馈，我们会持续改进')
+    } else {
+      ElMessage.error(res?.message || '提交反馈失败')
+    }
+  } catch (e) {
+    console.error('提交反馈失败:', e)
+    ElMessage.error('提交反馈失败')
+  }
 }
 
 /** 提取正文中真实出现的 [n] 引用编号（兼容历史消息与正在流式输出的内容） */
@@ -891,6 +935,8 @@ const switchSession = async (sessionId: number) => {
           role: m.role === 'user' ? ('user' as const) : ('assistant' as const),
           content: m.content,
           meta,
+          qaId: meta?.qaId,
+          feedback: meta?.feedback === 'UP' || meta?.feedback === 'DOWN' ? meta.feedback : '',
         }
       })
       scrollToBottom()
@@ -990,6 +1036,17 @@ const sendMessage = async (url: string) => {
   const onMessage = (value: any) => {
     // 任意事件（包括 meta）都说明服务端已开始响应，取消超时看门狗
     clearWatchdog()
+    if (value.event === 'qa') {
+      try {
+        const qa = JSON.parse(value.data)
+        if (qa && qa.id != null) {
+          reactiveMessage.qaId = Number(qa.id)
+        }
+      } catch (e) {
+        console.warn('解析问答日志 ID 失败:', e)
+      }
+      return
+    }
     if (value.event === 'meta') {
       try {
         reactiveMessage.meta = JSON.parse(value.data) as RagRouteMeta
@@ -1620,6 +1677,47 @@ onMounted(() => {
 .route-info__fallback {
   margin: 5px 0 0;
   color: #c2410c;
+}
+
+/* ---------------- 回答反馈 ---------------- */
+.feedback {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+.feedback__label {
+  color: var(--text-secondary);
+}
+.feedback__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border: 1px solid var(--border-base);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.feedback__btn:hover {
+  border-color: var(--brand-400, #93b4f5);
+  color: var(--brand-600, #2463eb);
+}
+.feedback__btn--up {
+  border-color: var(--brand-500, #3b82f6);
+  background: var(--brand-50, #eff6ff);
+  color: var(--brand-600, #2463eb);
+}
+.feedback__btn--down {
+  border-color: #f59e0b;
+  background: #fffbeb;
+  color: #b45309;
 }
 
 /* ---------------- 回答生成后校验 ---------------- */

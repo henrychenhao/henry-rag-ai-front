@@ -1,0 +1,110 @@
+import service from "@/http";
+import { KnowApi } from "./common";
+
+/** 评估用例 */
+export interface EvalCaseVO {
+  id: number;
+  question: string;
+  category?: string;
+  expectedFiles: string[];
+  expectedKeywords: string[];
+  unanswerable: boolean;
+  enabled: boolean;
+  remark?: string;
+  createTime?: string;
+  updateTime?: string;
+}
+
+/** 新增 / 编辑评估用例请求 */
+export interface EvalCasePayload {
+  id?: number;
+  question: string;
+  category?: string;
+  expectedFiles: string[];
+  expectedKeywords: string[];
+  unanswerable: boolean;
+  enabled: boolean;
+  remark?: string;
+}
+
+/** 评估运行中的单题结果 */
+export interface EvalCaseResultVO {
+  caseId: number;
+  question: string;
+  category?: string;
+  unanswerable: boolean;
+  expectedFiles?: string[];
+  expectedKeywords?: string[];
+  mode?: string;
+  sources?: string[];
+  referenceCount?: number;
+  recall?: number | null;
+  precision?: number | null;
+  keywordHitRate?: number | null;
+  refusalCorrect?: boolean;
+  refused?: boolean;
+  groundingStatus?: string;
+  groundingIssues?: number;
+  latencyMs?: number;
+  answerPreview?: string;
+  error?: string;
+}
+
+/** 评估运行记录 */
+export interface EvalRunVO {
+  id: number;
+  status: 'RUNNING' | 'DONE' | 'FAILED' | string;
+  total?: number;
+  progressCurrent?: number;
+  progressTotal?: number;
+  sourceRecall?: number | null;
+  contextPrecision?: number | null;
+  faithfulness?: number | null;
+  refusalAccuracy?: number | null;
+  keywordHitRate?: number | null;
+  avgLatencyMs?: number | null;
+  errorMessage?: string;
+  triggerSource?: string;
+  createTime?: string;
+  finishTime?: string;
+  results?: EvalCaseResultVO[];
+}
+
+/** 线上问答质量指标 */
+export interface OnlineMetricsVO {
+  days: number;
+  total: number;
+  answeredCount: number;
+  refusedCount: number;
+  uncitedCount: number;
+  uncitedRate: number;
+  refusalRate: number;
+  groundingPassCount: number;
+  groundingWarnCount: number;
+  groundingWarnRate: number;
+  feedbackCount: number;
+  upCount: number;
+  downCount: number;
+  upRate: number;
+  avgLatencyMs: number;
+  modeCounts?: Record<string, number>;
+}
+
+export const listEvalCasesApi = async (): Promise<any> => service.get(KnowApi.EvalCases);
+
+export const saveEvalCaseApi = async (payload: EvalCasePayload): Promise<any> =>
+  service.post(KnowApi.EvalCase, payload);
+
+export const deleteEvalCaseApi = async (id: number): Promise<any> =>
+  service.delete(KnowApi.EvalCase, { params: { id } });
+
+export const startEvalRunApi = async (): Promise<any> => service.post(KnowApi.EvalRun);
+
+export const listEvalRunsApi = async (limit = 10): Promise<any> =>
+  service.get(KnowApi.EvalRuns, { params: { limit } });
+
+export const getEvalRunApi = async (id: number): Promise<any> =>
+  service.get(KnowApi.EvalRun, { params: { id } });
+
+export const getOnlineMetricsApi = async (days = 7): Promise<any> =>
+  service.get(KnowApi.EvalOnline, { params: { days } });

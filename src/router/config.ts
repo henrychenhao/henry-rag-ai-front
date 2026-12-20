@@ -101,6 +101,17 @@ let routes = [
     },
   },
   {
+    path: "/eval",
+    name: "eval",
+    component: () => import("@/view/eval/EvalView.vue"),
+    meta: {
+      isMenu: true,
+      description: "效果评估",
+      icon: "DataAnalysis",
+      requiresAuth: true,
+    },
+  },
+  {
     path: "/frequency",
     name: "frequency",
     component: () => import("@/view/frequency/WordFrequencyView.vue"),

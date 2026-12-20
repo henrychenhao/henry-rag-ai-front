@@ -80,6 +80,10 @@ export interface RagRouteMeta {
   fallbackNote?: string;
   /** 回答生成后校验结果 */
   grounding?: GroundingResult;
+  /** 线上问答日志 ID（用于提交点赞/点踩反馈，随消息历史持久化） */
+  qaId?: number;
+  /** 历史消息已提交的反馈（若后端回填） */
+  feedback?: string;
 }
 
 // 聊天消息接口
@@ -88,7 +92,16 @@ export interface ChatMessage {
   content: string;
   isTyping?: boolean;
   meta?: RagRouteMeta;
+  /** 线上问答日志 ID（SSE qa 事件下发） */
+  qaId?: number;
+  /** 当前消息的反馈状态 */
+  feedback?: 'UP' | 'DOWN' | '';
 }
+
+/** 提交回答反馈（点赞 UP / 点踩 DOWN） */
+export const submitFeedbackApi = async (payload: { id: number; rating: 'UP' | 'DOWN'; note?: string }): Promise<any> => {
+  return service.post("/ai/feedback", payload);
+};
 
 // 发送消息接口 (传统fetch方式)
 export const sendChatMessageApi = async (message: string): Promise<Response> => {

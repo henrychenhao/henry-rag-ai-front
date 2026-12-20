@@ -16,6 +16,12 @@ export const enum KnowApi {
   FileVersions = "/knowledge/file/versions",
   FileDiff = "/knowledge/file/diff",
   UpdateFileMeta = "/knowledge/file/meta",
+  // RAG 效果评估与线上指标
+  EvalCases = "/eval/cases",
+  EvalCase = "/eval/case",
+  EvalRun = "/eval/run",
+  EvalRuns = "/eval/runs",
+  EvalOnline = "/eval/online",
 }
 
 export const enum ChatApi {
