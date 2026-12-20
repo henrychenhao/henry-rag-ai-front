@@ -38,6 +38,27 @@ export interface SourceReference {
   rowCount?: number;
 }
 
+/** 回答生成后校验发现的问题 */
+export interface GroundingIssue {
+  /** NUMBER：数字无依据；CITATION：结论句未标注引用；CLAIM：语义核查判定缺资料支撑 */
+  type: 'NUMBER' | 'CITATION' | 'CLAIM' | string;
+  sentence?: string;
+  detail?: string;
+  sources?: number[];
+}
+
+/** 回答生成后校验结果（SSE grounding 事件 / 消息 meta.grounding） */
+export interface GroundingResult {
+  enabled: boolean;
+  llmChecked: boolean;
+  status: 'PASS' | 'WARN' | 'SKIPPED' | string;
+  summary: string;
+  numericIssueCount: number;
+  uncitedIssueCount: number;
+  claimIssueCount: number;
+  issues: GroundingIssue[];
+}
+
 /** 后端随 SSE meta 事件下发的路由与执行信息（对应 RagMeta） */
 export interface RagRouteMeta {
   mode: string;
@@ -57,6 +78,8 @@ export interface RagRouteMeta {
   truncated?: boolean;
   tools?: ToolCallTrace[];
   fallbackNote?: string;
+  /** 回答生成后校验结果 */
+  grounding?: GroundingResult;
 }
 
 // 聊天消息接口

@@ -100,6 +100,39 @@
               <div v-else class="msg__bubble msg__bubble--thinking">
                 <span></span><span></span><span></span>
               </div>
+              <div
+                v-if="message.role === 'assistant' && message.meta?.grounding && message.meta.grounding.status !== 'SKIPPED'"
+                class="grounding"
+                :class="{ 'grounding--warn': message.meta.grounding.status === 'WARN' }"
+              >
+                <div class="grounding__head">
+                  <span class="grounding__badge">
+                    {{ message.meta.grounding.status === 'WARN' ? '校验提示' : '回答校验' }}
+                  </span>
+                  <span class="grounding__summary">{{ message.meta.grounding.summary }}</span>
+                </div>
+                <ul
+                  v-if="message.meta.grounding.issues && message.meta.grounding.issues.length"
+                  class="grounding__list"
+                >
+                  <li
+                    v-for="(issue, gIdx) in message.meta.grounding.issues.slice(0, 4)"
+                    :key="gIdx"
+                    class="grounding__item"
+                  >
+                    <span class="grounding__tag">{{ groundingTag(issue.type) }}</span>
+                    <span class="grounding__text">
+                      {{ issue.detail }}<template v-if="issue.sentence">：{{ issue.sentence }}</template>
+                    </span>
+                  </li>
+                </ul>
+                <p
+                  v-if="message.meta.grounding.issues && message.meta.grounding.issues.length > 4"
+                  class="grounding__more"
+                >
+                  另有 {{ message.meta.grounding.issues.length - 4 }} 条未展示
+                </p>
+              </div>
               <div v-if="message.role === 'assistant' && message.meta" class="route-info">
                 <div class="route-info__line">
                   <span class="route-info__reason">{{ message.meta.reason }}</span>
@@ -425,7 +458,7 @@
 import { ref, reactive, computed, onMounted, nextTick } from 'vue'
 import { marked } from 'marked'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ChatApi, type ChatMessage, type RagRouteMeta, type SourceReference } from '@/api/ChatApi'
+import { ChatApi, type ChatMessage, type GroundingResult, type RagRouteMeta, type SourceReference } from '@/api/ChatApi'
 import { locateSourceApi, fetchSourceBlobApi, type SourceLocateResult } from '@/api/SourceFileApi'
 import { getStreamChat } from '@/api/StreamApi'
 import { queryFileApi } from '@/api/KnowHubApi'
@@ -468,6 +501,14 @@ const activeRef = ref<string | null>(null)
 let activeRefTimer: ReturnType<typeof setTimeout> | null = null
 const refKey = (msgIdx: number, refIdx: number) => `${msgIdx}-${refIdx}`
 const formatScore = (score: number) => (score <= 1 ? score.toFixed(2) : score.toFixed(1))
+
+/** 生成后校验问题的分类标签 */
+const groundingTag = (type: string) => {
+  if (type === 'NUMBER') return '数字'
+  if (type === 'CITATION') return '引用'
+  if (type === 'CLAIM') return '依据'
+  return '校验'
+}
 
 /** 提取正文中真实出现的 [n] 引用编号（兼容历史消息与正在流式输出的内容） */
 const CITE_PATTERN = /\[(\d{1,2})\](?!\()/g
@@ -954,6 +995,20 @@ const sendMessage = async (url: string) => {
         reactiveMessage.meta = JSON.parse(value.data) as RagRouteMeta
       } catch (e) {
         console.warn('解析路由信息失败:', e)
+      }
+      scrollToBottom()
+      return
+    }
+    if (value.event === 'grounding') {
+      try {
+        const grounding = JSON.parse(value.data) as GroundingResult
+        if (reactiveMessage.meta) {
+          reactiveMessage.meta.grounding = grounding
+        } else {
+          reactiveMessage.meta = { mode: '', modeLabel: '', grounding }
+        }
+      } catch (e) {
+        console.warn('解析回答校验结果失败:', e)
       }
       scrollToBottom()
       return
@@ -1565,6 +1620,72 @@ onMounted(() => {
 .route-info__fallback {
   margin: 5px 0 0;
   color: #c2410c;
+}
+
+/* ---------------- 回答生成后校验 ---------------- */
+.grounding {
+  margin-top: 8px;
+  max-width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+.grounding--warn {
+  border-color: rgba(234, 88, 12, 0.35);
+  background: rgba(234, 88, 12, 0.07);
+}
+.grounding__head {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+.grounding__badge {
+  flex-shrink: 0;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.grounding--warn .grounding__badge {
+  color: #c2410c;
+}
+.grounding__summary {
+  flex: 1;
+  min-width: 0;
+  text-wrap: pretty;
+}
+.grounding__list {
+  margin: 5px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.grounding__item {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+.grounding__tag {
+  flex-shrink: 0;
+  padding: 0 5px;
+  border: 1px solid var(--border-light);
+  border-radius: 4px;
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--text-tertiary);
+}
+.grounding__text {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+.grounding__more {
+  margin: 4px 0 0;
 }
 
 /* ---------------- 来源溯源（分片级引用） ---------------- */
