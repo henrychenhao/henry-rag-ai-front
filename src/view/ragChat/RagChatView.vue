@@ -1070,6 +1070,14 @@ const sendMessage = async (url: string) => {
       scrollToBottom()
       return
     }
+    if (value.event === 'revision') {
+      // 服务端补齐行内引用后下发修订全文，直接替换流式输出内容
+      if (typeof value.data === 'string' && value.data) {
+        reactiveMessage.content = value.data
+      }
+      scrollToBottom()
+      return
+    }
     if (value.event === 'done') return
     if (value.data) {
       reactiveMessage.content += value.data

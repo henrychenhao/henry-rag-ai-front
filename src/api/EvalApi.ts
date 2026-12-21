@@ -45,6 +45,10 @@ export interface EvalCaseResultVO {
   refused?: boolean;
   groundingStatus?: string;
   groundingIssues?: number;
+  /** 无依据内容问题数（数字不一致 + 语义无支撑，不含缺引用） */
+  unsupportedCount?: number | null;
+  /** 回答是否带有效 [n] 引用 */
+  citationCovered?: boolean | null;
   latencyMs?: number;
   answerPreview?: string;
   error?: string;
@@ -60,6 +64,7 @@ export interface EvalRunVO {
   sourceRecall?: number | null;
   contextPrecision?: number | null;
   faithfulness?: number | null;
+  citationCoverage?: number | null;
   refusalAccuracy?: number | null;
   keywordHitRate?: number | null;
   avgLatencyMs?: number | null;

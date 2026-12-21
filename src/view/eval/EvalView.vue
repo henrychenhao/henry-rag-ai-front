@@ -89,6 +89,9 @@
         <el-table-column label="忠实度" width="88">
           <template #default="{ row }">{{ pct(row.faithfulness) }}</template>
         </el-table-column>
+        <el-table-column label="引用覆盖" width="92">
+          <template #default="{ row }">{{ pct(row.citationCoverage) }}</template>
+        </el-table-column>
         <el-table-column label="拒答准确率" width="108">
           <template #default="{ row }">{{ pct(row.refusalAccuracy) }}</template>
         </el-table-column>
@@ -244,6 +247,7 @@
           <div class="metric-chip"><span>来源召回率</span><strong>{{ pct(detailRun.sourceRecall) }}</strong></div>
           <div class="metric-chip"><span>上下文精度</span><strong>{{ pct(detailRun.contextPrecision) }}</strong></div>
           <div class="metric-chip"><span>忠实度</span><strong>{{ pct(detailRun.faithfulness) }}</strong></div>
+          <div class="metric-chip"><span>引用覆盖率</span><strong>{{ pct(detailRun.citationCoverage) }}</strong></div>
           <div class="metric-chip"><span>拒答准确率</span><strong>{{ pct(detailRun.refusalAccuracy) }}</strong></div>
           <div class="metric-chip"><span>要点命中率</span><strong>{{ pct(detailRun.keywordHitRate) }}</strong></div>
           <div class="metric-chip"><span>平均耗时</span><strong>{{ ms(detailRun.avgLatencyMs) }}</strong></div>
@@ -307,6 +311,13 @@
               >
                 {{ row.groundingStatus === 'PASS' ? '通过' : `告警 ${row.groundingIssues ?? ''}` }}
               </el-tag>
+              <span v-else class="muted">—</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="引用" width="76">
+            <template #default="{ row }">
+              <span v-if="row.citationCovered === true" class="cite-ok">已标 [n]</span>
+              <span v-else-if="row.citationCovered === false" class="cite-miss">未标</span>
               <span v-else class="muted">—</span>
             </template>
           </el-table-column>
@@ -646,6 +657,8 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.cite-ok { color: var(--el-color-success); }
+.cite-miss { color: var(--el-color-danger); }
 .muted {
   color: var(--text-tertiary);
   font-size: 12px;
