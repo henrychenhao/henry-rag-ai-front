@@ -145,6 +145,9 @@
                     {{ expandedSql === index ? '收起 SQL' : '查看 SQL' }}
                   </button>
                 </div>
+                <p v-if="message.meta.rewrittenQuery" class="route-info__rewrite">
+                  检索改写：{{ message.meta.rewrittenQuery }}
+                </p>
                 <div class="route-info__chips">
                   <span v-if="message.meta.scopeFiles && message.meta.scopeFiles.length" class="route-chip">
                     范围：{{ message.meta.scopeFiles.join('、') }}
@@ -1685,6 +1688,10 @@ onMounted(() => {
 .route-info__fallback {
   margin: 5px 0 0;
   color: #c2410c;
+}
+.route-info__rewrite {
+  margin: 5px 0 0;
+  color: #2563eb;
 }
 
 /* ---------------- 回答反馈 ---------------- */

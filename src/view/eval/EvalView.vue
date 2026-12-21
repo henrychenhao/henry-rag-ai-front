@@ -128,6 +128,9 @@
         <el-table-column label="问题" min-width="230">
           <template #default="{ row }">
             <div class="case-question">{{ row.question }}</div>
+            <div v-if="row.history && row.history.length" class="case-remark">
+              多轮前置：{{ row.history.join(' → ') }}
+            </div>
             <div v-if="row.remark" class="case-remark">{{ row.remark }}</div>
           </template>
         </el-table-column>
@@ -279,6 +282,7 @@
           <el-table-column label="问题" min-width="200">
             <template #default="{ row }">
               <div class="case-question">{{ row.question }}</div>
+              <div v-if="row.rewrittenQuestion" class="case-remark">检索改写：{{ row.rewrittenQuestion }}</div>
               <div class="case-remark">{{ row.category || '未分类' }} · {{ row.unanswerable ? '拒答校验' : '可回答' }}</div>
             </template>
           </el-table-column>

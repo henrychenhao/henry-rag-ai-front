@@ -78,6 +78,8 @@ export interface RagRouteMeta {
   truncated?: boolean;
   tools?: ToolCallTrace[];
   fallbackNote?: string;
+  /** 多轮指代改写后的独立问句（未改写时不返回） */
+  rewrittenQuery?: string;
   /** 回答生成后校验结果 */
   grounding?: GroundingResult;
   /** 线上问答日志 ID（用于提交点赞/点踩反馈，随消息历史持久化） */

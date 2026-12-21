@@ -8,6 +8,8 @@ export interface EvalCaseVO {
   category?: string;
   expectedFiles: string[];
   expectedKeywords: string[];
+  /** 多轮用例的前置对话问题（按顺序执行） */
+  history?: string[];
   unanswerable: boolean;
   enabled: boolean;
   remark?: string;
@@ -22,6 +24,8 @@ export interface EvalCasePayload {
   category?: string;
   expectedFiles: string[];
   expectedKeywords: string[];
+  /** 多轮用例的前置对话问题（按顺序在同一会话中执行） */
+  history?: string[];
   unanswerable: boolean;
   enabled: boolean;
   remark?: string;
@@ -36,6 +40,8 @@ export interface EvalCaseResultVO {
   expectedFiles?: string[];
   expectedKeywords?: string[];
   mode?: string;
+  /** 多轮指代改写后的独立问句（未改写时为 null） */
+  rewrittenQuestion?: string | null;
   sources?: string[];
   referenceCount?: number;
   recall?: number | null;
