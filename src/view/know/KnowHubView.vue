@@ -353,10 +353,10 @@
         <span class="bulk-bar__count">已选择 {{ selectedFiles.length }} 项</span>
         <div class="bulk-bar__actions">
           <template v-if="isDeletedMode">
-            <el-button size="small" plain type="primary" @click="batchRestore">
+            <el-button size="small" plain type="primary" :disabled="!canManageSelected" @click="batchRestore">
               <el-icon><RefreshRight /></el-icon>批量恢复
             </el-button>
-            <el-button size="small" plain type="danger" @click="batchPurge">
+            <el-button size="small" plain type="danger" :disabled="!canManageSelected" @click="batchPurge">
               <el-icon><Delete /></el-icon>批量彻底删除
             </el-button>
           </template>
@@ -364,7 +364,7 @@
             <el-button size="small" plain type="primary" @click="batchDownload">
               <el-icon><Download /></el-icon>批量下载
             </el-button>
-            <el-button size="small" plain type="danger" @click="batchDelete">
+            <el-button size="small" plain type="danger" :disabled="!canManageSelected" @click="batchDelete">
               <el-icon><Delete /></el-icon>批量删除
             </el-button>
           </template>
@@ -433,15 +433,17 @@
           <el-table-column label="操作" :width="isDeletedMode ? 200 : 265" fixed="right">
             <template #default="{ row }">
               <template v-if="isDeletedMode">
-                <el-button link type="primary" @click="restoreStoreFile(row)">恢复</el-button>
-                <el-button link type="danger" @click="purgeStoreFile(row)">彻底删除</el-button>
+                <el-button v-if="canManageRow(row)" link type="primary" @click="restoreStoreFile(row)">恢复</el-button>
+                <el-button v-if="canManageRow(row)" link type="danger" @click="purgeStoreFile(row)">彻底删除</el-button>
+                <span v-if="!canManageRow(row)" class="text-tertiary">只读</span>
               </template>
               <template v-else>
                 <el-button link type="primary" @click="openFileDetail(row)">详情</el-button>
                 <el-button link type="primary" @click="downloadStoreFile(row)">下载</el-button>
-                <el-button v-if="canRenew(row)" link type="primary" @click="renewFile(row.id, row.fileName)">续期</el-button>
-                <el-button v-if="canOffline(row)" link type="warning" @click="offlineFile(row.id, row.fileName)">下线</el-button>
-                <el-button link type="danger" @click="deleteStoreFile(row)">删除</el-button>
+                <el-button v-if="canManageRow(row) && canRenew(row)" link type="primary" @click="renewFile(row.id, row.fileName)">续期</el-button>
+                <el-button v-if="canManageRow(row) && canOffline(row)" link type="warning" @click="offlineFile(row.id, row.fileName)">下线</el-button>
+                <el-button v-if="canManageRow(row)" link type="danger" @click="deleteStoreFile(row)">删除</el-button>
+                <el-tag v-else size="small" type="info" effect="light" style="margin-left: 4px">只读</el-tag>
               </template>
             </template>
           </el-table-column>
@@ -664,6 +666,7 @@ import {
   updateFileMetaApi,
   type ChunkOptionsPayload,
 } from "@/api/KnowHubApi";
+import { getMyAccessApi } from "@/api/AccessApi";
 import { fetchSourceBlobApi } from "@/api/SourceFileApi";
 import type {
   StoreFile,
@@ -1393,8 +1396,29 @@ const batchDownload = () => {
   selectedFiles.value = [];
 };
 
+// ==================== 访问控制：按当前用户可管理范围控制操作按钮（后端仍会强制校验） ====================
+const myAccess = ref<{ admin: boolean; docKeys: string[] | null; docs: { docKey: string; permission: string }[] } | null>(null);
+const isAdminUser = computed(() => !!myAccess.value?.admin);
+const manageDocKeys = computed(
+  () => new Set((myAccess.value?.docs || []).filter((d) => d.permission === "MANAGE").map((d) => d.docKey))
+);
+const canManageRow = (row: any) => isAdminUser.value || (!!row?.docKey && manageDocKeys.value.has(row.docKey));
+const canManageSelected = computed(() => selectedFiles.value.length > 0 && selectedFiles.value.every((r: any) => canManageRow(r)));
+
+const loadMyAccess = async () => {
+  try {
+    const res = await getMyAccessApi();
+    if (res.data?.code === 0) {
+      myAccess.value = res.data.data;
+    }
+  } catch {
+    /* 权限信息仅用于前端展示，失败不影响列表 */
+  }
+};
+
 onMounted(() => {
   refreshList();
+  loadMyAccess();
 });
 
 onBeforeUnmount(() => {

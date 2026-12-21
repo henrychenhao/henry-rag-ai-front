@@ -52,7 +52,7 @@ const route = useRoute();
 const router = useRouter();
 
 const currentTitle = computed(() => (route.meta as any)?.description || "工作台");
-const userName = computed(() => localStorage.getItem("userRole") || "用户");
+const userName = computed(() => localStorage.getItem("userName") || localStorage.getItem("userRole") || "用户");
 const initial = computed(() => userName.value.charAt(0).toUpperCase());
 
 const handleCommand = async (command: string) => {

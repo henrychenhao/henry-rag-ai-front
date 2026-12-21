@@ -65,6 +65,18 @@ let routes = [
     },
   },
   {
+    path: "/access",
+    name: "access",
+    component: () => import("@/view/access/AccessView.vue"),
+    meta: {
+      isMenu: true,
+      description: "访问控制",
+      icon: "Lock",
+      requiresAuth: true,
+      roles: ['admin']
+    },
+  },
+  {
     path: "/logInfo",
     name: "logInfo",
     component: () => import("@/view/logInfo/LogInfoView.vue"),
@@ -109,6 +121,7 @@ let routes = [
       description: "效果评估",
       icon: "DataAnalysis",
       requiresAuth: true,
+      roles: ['admin']
     },
   },
   {

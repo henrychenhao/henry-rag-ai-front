@@ -22,6 +22,7 @@ export function setAuth(token: string, userRole: string, userId: string) {
 export function clearAuth() {
   localStorage.removeItem('token')
   localStorage.removeItem('userRole')
+  localStorage.removeItem('userName')
   localStorage.removeItem('userId')
   hasToken.value = false
 }
